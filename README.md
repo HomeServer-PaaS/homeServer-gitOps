@@ -27,7 +27,7 @@ Argo CD로 자기소개 웹 앱, Traefik Ingress Controller, Cloudflare Tunnel C
 | `cloudflared` | `infrastructure/cloudflared` | 자동 동기화 · prune · self-heal | Tunnel Connector (`cloudflare` 네임스페이스) |
 | `calico-network` | `infrastructure/calico` | self-heal · prune 끔 · server-side apply | `Installation/default`의 노드 주소 탐지 |
 
-모든 Application의 `targetRevision`은 `main`입니다. 이 저장소에는 Application 정의를 자동 동기화하는 루트 Application이 없으므로, 정의를 바꾸면 `kubectl apply`로 직접 적용합니다.
+Git 소스의 `targetRevision`은 모두 `main`이고, Traefik의 Helm chart 소스는 `42.3.1`로 고정되어 있습니다. 이 저장소에는 Application 정의를 자동 동기화하는 루트 Application이 없으므로, 정의를 바꾸면 `kubectl apply`로 직접 적용합니다.
 
 ## 🌐 트래픽 흐름
 
