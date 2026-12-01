@@ -1,6 +1,17 @@
-# homelab-gitops
+# 🏠 Kubernetes GitOps 구성 관리
 
-Argo CD로 자기소개 웹 앱, Traefik Ingress Controller, Cloudflare Tunnel Connector와 Calico 네트워크 설정을 관리하는 Kubernetes GitOps 저장소입니다.
+Argo CD로 자기소개 웹 앱, Traefik Ingress Controller, Cloudflare Tunnel Connector와 Calico 네트워크 설정을 관리하는 Kubernetes GitOps 저장소입니다. 최초 연결과 서비스 상태 확인 절차도 함께 정리합니다.
+
+## 🧭 한눈에 보기
+
+| 구분 | 내용 |
+|---|---|
+| 목적 | 자기소개 웹 앱, Traefik Ingress Controller, Cloudflare Tunnel Connector 및 Calico 네트워크 설정 관리 |
+| 실행 위치 | 홈서버 Kubernetes 클러스터의 Argo CD |
+| 대상 | Kubernetes 클러스터의 앱·Traefik·Tunnel Connector·Calico 구성 |
+| 기본 구성 | `argocd/`, `apps/`, `infrastructure/` |
+
+## 🗂️ 저장소 구성
 
 ```text
 argocd/
@@ -23,21 +34,13 @@ infrastructure/
     └── wired-network.yaml         # 기존 Installation/default의 유선 주소 탐지
 ```
 
-## 트래픽 흐름
+## 🌐 트래픽 흐름
 
-```text
-브라우저 HTTPS
-  → Cloudflare DNS / Tunnel
-  → cloudflared (Kubernetes)
-  → Traefik Service (HTTP, 클러스터 내부)
-  → Traefik Ingress: intro.woonapp.com
-  → self-introduction Service:8080
-  → Spring Boot Pod
-```
+![브라우저에서 Cloudflare Tunnel, Kubernetes Ingress와 앱 Pod로 이어지는 HTTPS 요청 흐름](docs/images/02-gitops-traffic.png)
 
 앱 Service는 `ClusterIP`로만 노출됩니다. Tunnel Connector 토큰은 Git에 저장하지 않고, `cloudflare` 네임스페이스의 `cloudflared-token` Secret으로 별도 생성합니다. Cloudflare Dashboard의 Tunnel 및 Published Application 설정도 이 저장소에서 관리하지 않습니다.
 
-## 최초 연결 순서
+## 🚀 최초 연결 순서
 
 ### 1. Argo CD 설치
 
@@ -129,7 +132,7 @@ Cloudflare Dashboard에서 `Networking → Tunnels → homeServer-tunnel → Rou
 
 저장 후 `intro.woonapp.com` DNS 레코드가 만들어졌는지 확인합니다. 자동 생성되지 않았다면 Tunnel UUID를 대상으로 한 Proxied CNAME을 추가합니다. 첫 연결은 `intro.woonapp.com`만 설정하고, 와일드카드 호스트는 별도 검증 후 추가합니다.
 
-## Calico 유선망 주소 탐지 (자동 동기화)
+## 🛡️ Calico 유선망 주소 탐지 (자동 동기화)
 
 Tigera Operator와 Calico CRD의 최초 설치는 클러스터 bootstrap 단계에서 유지합니다. `infrastructure/calico/wired-network.yaml`은 이미 존재하는 `Installation/default`에서 기존 `firstFound`를 끄고 **노드 IPv4 주소 탐지 방식만** `192.168.10.0/24`로 선언합니다. Argo CD는 server-side apply로 해당 필드를 관리하며 기존 IP pool과 VXLAN 설정은 유지합니다. `metadata.name: default`는 Kubernetes 리소스 이름이고, 파일명은 Git 내 이름입니다.
 
@@ -155,7 +158,7 @@ kubectl patch installation default --type=merge -p \
   '{"spec":{"calicoNetwork":{"nodeAddressAutodetectionV4":{"firstFound":true,"cidrs":null}}}}'
 ```
 
-## 상태 확인
+## ✅ 상태 확인
 
 ```bash
 kubectl get pods -n cloudflare
