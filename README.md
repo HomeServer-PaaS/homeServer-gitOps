@@ -1,43 +1,49 @@
-# homelab-gitops
+# 🏠 homeServer-gitOps: Kubernetes GitOps 구성 관리
 
-Argo CD로 자기소개 웹 앱, Traefik Ingress Controller, Cloudflare Tunnel Connector와 Calico 네트워크 설정을 관리하는 Kubernetes GitOps 저장소입니다.
+Argo CD로 자기소개 웹 앱, Traefik Ingress Controller, Cloudflare Tunnel Connector와 Calico 네트워크 설정을 관리하는 Kubernetes GitOps 저장소입니다. 최초 연결과 서비스 상태 확인 절차도 함께 정리합니다.
 
-```text
-argocd/
-├── self-Intruduction.yaml       # 웹 앱 Argo CD Application
-├── traefik.yaml                  # Traefik Helm chart Argo CD Application
-├── cloudflared.yaml             # Tunnel Connector Argo CD Application
-└── calico.yaml                  # Calico 주소 탐지 Argo CD Application (자동 동기화)
-apps/self-Intruduction/
-├── deployment.yaml               # 웹 앱 Deployment
-├── service.yaml                  # 내부 ClusterIP Service
-└── ingress.yaml                  # intro.woonapp.com → 웹 앱
-infrastructure/
-├── cloudflared/
-│   ├── kustomization.yaml
-│   └── deployment.yaml            # 원격 관리 Tunnel Connector
-├── traefik/
-│   └── values.yaml                # Traefik Helm chart 설정
-└── calico/
-    ├── kustomization.yaml
-    └── wired-network.yaml         # 기존 Installation/default의 유선 주소 탐지
-```
+> ⚠️ **운영 전에 확인하세요**
+>
+> Tunnel Connector 토큰은 Git에 저장하지 않고 `cloudflare` 네임스페이스의 `cloudflared-token` Secret으로 별도 생성합니다. Calico 주소 탐지 설정은 처음 이전할 때 패치하는 순간 네트워크가 바뀌므로, 복구 경로를 확보한 뒤 적용합니다.
 
-## 트래픽 흐름
+## 🧭 한눈에 보기
 
-```text
-브라우저 HTTPS
-  → Cloudflare DNS / Tunnel
-  → cloudflared (Kubernetes)
-  → Traefik Service (HTTP, 클러스터 내부)
-  → Traefik Ingress: intro.woonapp.com
-  → self-introduction Service:8080
-  → Spring Boot Pod
-```
+| 구분 | 내용 |
+|---|---|
+| 목적 | 자기소개 웹 앱, Traefik Ingress Controller, Cloudflare Tunnel Connector 및 Calico 네트워크 설정 관리 |
+| 실행 위치 | 홈서버 Kubernetes 클러스터의 Argo CD |
+| 관리 대상 | Argo CD Application 4개 (`self-introduction`, `traefik`, `cloudflared`, `calico-network`) |
+| 고정 버전 | Argo CD `v3.6.1` · Traefik Helm chart `42.3.1` · cloudflared `2026.10.7` (2 replica) |
+| 관리하지 않는 것 | Cloudflare Dashboard의 Tunnel·Published Application 설정, Tunnel 토큰 Secret |
+
+## 🔄 동기화 구조
+
+![homeServer-gitOps의 main 브랜치를 읽은 Argo CD가 4개 Application을 클러스터에 적용하는 구조](docs/images/02-gitops-sync.png)
+
+| Application | 경로 | 동기화 정책 | 배포 대상 |
+|---|---|---|---|
+| `self-introduction` | `apps/self-Intruduction` | 자동 동기화 · prune · self-heal | 웹 앱 (`self-introduction` 네임스페이스) |
+| `traefik` | Helm chart `42.3.1` + `infrastructure/traefik/values.yaml` | 자동 동기화 · prune · self-heal | Traefik (`traefik` 네임스페이스) |
+| `cloudflared` | `infrastructure/cloudflared` | 자동 동기화 · prune · self-heal | Tunnel Connector (`cloudflare` 네임스페이스) |
+| `calico-network` | `infrastructure/calico` | self-heal · prune 끔 · server-side apply | `Installation/default`의 노드 주소 탐지 |
+
+Git 소스의 `targetRevision`은 모두 `main`이고, Traefik의 Helm chart 소스는 `42.3.1`로 고정되어 있습니다. 이 저장소에는 Application 정의를 자동 동기화하는 루트 Application이 없으므로, 정의를 바꾸면 `kubectl apply`로 직접 적용합니다.
+
+## 🌐 트래픽 흐름
+
+![브라우저에서 Cloudflare Tunnel, Traefik, 앱 Pod로 이어지는 HTTPS 요청 흐름](docs/images/01-traffic-flow.png)
+
+| 단계 | 구간 | 방식 |
+|---|---|---|
+| 1 | 브라우저 → Cloudflare DNS / Tunnel | HTTPS |
+| 2 | Cloudflare → `cloudflared` (Kubernetes) | Tunnel |
+| 3 | `cloudflared` → Traefik Service | HTTP (클러스터 내부) |
+| 4 | Traefik Ingress `intro.woonapp.com` → `self-introduction` Service | `:8080` |
+| 5 | Service → Spring Boot Pod | 클러스터 내부 |
 
 앱 Service는 `ClusterIP`로만 노출됩니다. Tunnel Connector 토큰은 Git에 저장하지 않고, `cloudflare` 네임스페이스의 `cloudflared-token` Secret으로 별도 생성합니다. Cloudflare Dashboard의 Tunnel 및 Published Application 설정도 이 저장소에서 관리하지 않습니다.
 
-## 최초 연결 순서
+## 🚀 최초 연결 순서
 
 ### 1. Argo CD 설치
 
@@ -129,11 +135,11 @@ Cloudflare Dashboard에서 `Networking → Tunnels → homeServer-tunnel → Rou
 
 저장 후 `intro.woonapp.com` DNS 레코드가 만들어졌는지 확인합니다. 자동 생성되지 않았다면 Tunnel UUID를 대상으로 한 Proxied CNAME을 추가합니다. 첫 연결은 `intro.woonapp.com`만 설정하고, 와일드카드 호스트는 별도 검증 후 추가합니다.
 
-## Calico 유선망 주소 탐지 (자동 동기화)
+## 🛡️ Calico 유선망 주소 탐지 (자동 동기화)
 
 Tigera Operator와 Calico CRD의 최초 설치는 클러스터 bootstrap 단계에서 유지합니다. `infrastructure/calico/wired-network.yaml`은 이미 존재하는 `Installation/default`에서 기존 `firstFound`를 끄고 **노드 IPv4 주소 탐지 방식만** `192.168.10.0/24`로 선언합니다. Argo CD는 server-side apply로 해당 필드를 관리하며 기존 IP pool과 VXLAN 설정은 유지합니다. `metadata.name: default`는 Kubernetes 리소스 이름이고, 파일명은 Git 내 이름입니다.
 
-이 설정은 home-server2 전용이 아니라 **모든 Calico 노드에 적용**됩니다. 현재 home-server의 유선 주소도 선택되며, Kubernetes Node InternalIP와 API Server의 Wi-Fi 주소는 별개입니다. 향후 유선망 주소가 없는 클라우드 Worker를 추가하기 전에 주소 탐지·노드 간 터널 경로를 다시 설계해야 합니다.
+이 설정은 특정 노드 전용이 아니라 **모든 Calico 노드에 적용**됩니다. 현재 노드의 유선 주소도 선택되며, Kubernetes Node InternalIP와 API Server의 Wi-Fi 주소는 별개입니다. 향후 유선망 주소가 없는 클라우드 Worker를 추가하기 전에 주소 탐지·노드 간 터널 경로를 다시 설계해야 합니다.
 
 변경을 `main`에 반영하고 실제 노드의 유선 주소·연결·복구 경로를 확인한 뒤에만 Application을 등록합니다. 기존 클러스터는 Tigera Operator가 `firstFound: true`를 소유하므로 새 CIDR만 server-side apply하면 `firstFound`가 남고, `false`를 선언해도 필드 소유권 충돌이 발생합니다. **처음 이전할 때 한 번** 아래 명령으로 두 값을 함께 변경한 다음 상태를 확인하고 `kubectl apply -f argocd/calico.yaml`로 Application을 등록합니다. 패치하는 순간 네트워크가 바뀌므로 복구 경로를 확보해야 합니다.
 
@@ -155,7 +161,7 @@ kubectl patch installation default --type=merge -p \
   '{"spec":{"calicoNetwork":{"nodeAddressAutodetectionV4":{"firstFound":true,"cidrs":null}}}}'
 ```
 
-## 상태 확인
+## ✅ 상태 확인
 
 ```bash
 kubectl get pods -n cloudflare
@@ -165,3 +171,26 @@ curl -I https://intro.woonapp.com
 ```
 
 Cloudflare Tunnel을 통한 외부 요청은 Cloudflare에서 HTTPS로 받고, Tunnel 내부에서 Traefik까지는 HTTP로 전달합니다. 앱 경로는 `apps/self-Intruduction/ingress.yaml`에서 선언적으로 관리합니다.
+
+## 📁 저장소 구성
+
+```text
+argocd/
+├── self-Intruduction.yaml       # 웹 앱 Argo CD Application
+├── traefik.yaml                  # Traefik Helm chart Argo CD Application
+├── cloudflared.yaml             # Tunnel Connector Argo CD Application
+└── calico.yaml                  # Calico 주소 탐지 Argo CD Application (자동 동기화)
+apps/self-Intruduction/
+├── deployment.yaml               # 웹 앱 Deployment
+├── service.yaml                  # 내부 ClusterIP Service
+└── ingress.yaml                  # intro.woonapp.com → 웹 앱
+infrastructure/
+├── cloudflared/
+│   ├── kustomization.yaml
+│   └── deployment.yaml            # 원격 관리 Tunnel Connector
+├── traefik/
+│   └── values.yaml                # Traefik Helm chart 설정
+└── calico/
+    ├── kustomization.yaml
+    └── wired-network.yaml         # 기존 Installation/default의 유선 주소 탐지
+```
