@@ -26,18 +26,7 @@
 | 3. 클러스터 가입 | [join-worker.yml](playbooks/join-worker.yml) | Control Plane에서 단기 토큰을 발급하고 선택한 Worker 한 대를 가입 |
 | 4. 가입 확인 | [verify-worker.yml](playbooks/verify-worker.yml) | Node 상태와 kubelet, Calico, CSI, kube-proxy 확인 |
 
-~~~mermaid
-flowchart LR
-  controller["Controller<br/>Docker Compose + Ansible"]
-  cp["Kubernetes Control Plane"]
-  worker["선택한 Worker"]
-
-  controller -->|"SSH · SSH Agent"| cp
-  controller -->|"SSH · SSH Agent"| worker
-  cp -->|"15분 유효 토큰 발급"| worker
-  worker -->|"kubeadm join · TCP 6443"| cp
-  cp -.->|"kubelet API · TCP 10250"| worker
-~~~
+![Ansible Controller와 Control Plane·선택한 Worker 사이의 SSH, 토큰 발급, kubeadm join, kubelet API 흐름](docs/images/01-join-flow.png)
 
 ## 🛡️ 안전장치와 범위
 
