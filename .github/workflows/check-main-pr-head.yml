@@ -1,0 +1,21 @@
+name: Check main PR head
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions: {}
+
+jobs:
+  head-is-dev:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require dev as the head branch
+        env:
+          HEAD_REF: ${{ github.head_ref }}
+        run: |
+          if [ "$HEAD_REF" != "dev" ]; then
+            echo "::error::main으로 보내는 PR의 head는 dev여야 합니다. 현재 head: $HEAD_REF"
+            exit 1
+          fi
+          echo "OK: head is dev"
