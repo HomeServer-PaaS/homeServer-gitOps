@@ -2,7 +2,6 @@ name: Check main PR head
 
 on:
   pull_request:
-    branches: [main]
 
 permissions: {}
 
@@ -10,10 +9,15 @@ jobs:
   head-is-dev:
     runs-on: ubuntu-latest
     steps:
-      - name: Require dev as the head branch
+      - name: Require dev as the head branch when targeting main
         env:
+          BASE_REF: ${{ github.base_ref }}
           HEAD_REF: ${{ github.head_ref }}
         run: |
+          if [ "$BASE_REF" != "main" ]; then
+            echo "OK: base is $BASE_REF, not main. Nothing to check."
+            exit 0
+          fi
           if [ "$HEAD_REF" != "dev" ]; then
             echo "::error::main으로 보내는 PR의 head는 dev여야 합니다. 현재 head: $HEAD_REF"
             exit 1
