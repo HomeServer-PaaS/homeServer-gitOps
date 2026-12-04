@@ -1,0 +1,13 @@
+---
+ansible_host: hypervisor-a.example.invalid
+wired_nic: eno-example-a
+bridge_name: br-wired
+wired_address: 198.51.100.1/24
+bridge_wired_subnet: 198.51.100.0/24
+bridge_peer_address: 198.51.100.2
+netplan_wired_file: /etc/netplan/99-wired-static.yaml
+bridge_existing_cluster: true
+bridge_cluster_node_name: hypervisor-a
+bridge_cluster_probe_namespace: default
+bridge_cluster_probe_pod: existing-probe
+bridge_cluster_probe_target_url: http://service.example.invalid/health

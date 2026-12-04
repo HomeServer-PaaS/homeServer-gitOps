@@ -1,0 +1,12 @@
+---
+ansible_host: 192.0.2.101
+ansible_user: ubuntu
+ansible_ssh_common_args: -o ProxyJump=hypervisor-b.example.invalid -o StrictHostKeyChecking=accept-new
+vm_role: control-plane
+kubernetes_node_name: vm-cp-01
+kubernetes_node_ip: 192.0.2.101
+pod_subnet: 203.0.113.0/25
+service_subnet: 203.0.113.128/25
+api_cert_sans: [vm-cp-01, 192.0.2.101]
+kubernetes_cni: calico
+calico_node_address_cidr: 192.0.2.0/24
