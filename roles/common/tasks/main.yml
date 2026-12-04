@@ -1,10 +1,10 @@
 ---
-- name: Refuse unsupported worker operating systems
+- name: Refuse unsupported VM node operating systems
   ansible.builtin.assert:
     that:
-      - ansible_facts.distribution == worker_supported_distribution
-      - ansible_facts.distribution_release == worker_supported_release
-      - ansible_facts.distribution_major_version == worker_supported_major_version
+      - ansible_facts.distribution == node_supported_distribution
+      - ansible_facts.distribution_release == node_supported_release
+      - ansible_facts.distribution_major_version == node_supported_major_version
       - ansible_facts.architecture == "x86_64"
       - kubernetes_node_ip in ansible_facts.all_ipv4_addresses
     fail_msg: >-
@@ -20,7 +20,7 @@
       kubernetes_node_name={{ kubernetes_node_name }}. Rename it deliberately
       outside this project, then rerun preflight.
 
-- name: Refuse a worker with active swap
+- name: Refuse a VM node with active swap
   ansible.builtin.assert:
     that:
       - ansible_facts.swaptotal_mb | int == 0
@@ -28,7 +28,7 @@
       Swap is active. This project will not change swap policy automatically;
       investigate and prepare the host before continuing.
 
-- name: Refuse an already joined or partially initialized worker
+- name: Refuse an already joined or partially initialized VM node
   ansible.builtin.stat:
     path: /etc/kubernetes/kubelet.conf
   register: kubernetes_worker_kubelet_conf
@@ -51,13 +51,20 @@
       overlay
       br_netfilter
 
-- name: Load required kernel modules
-  ansible.builtin.modprobe:
-    name: "{{ item }}"
-    state: present
+- name: Detect loaded Kubernetes kernel modules
+  ansible.builtin.stat:
+    path: "/sys/module/{{ item }}"
   loop:
     - overlay
     - br_netfilter
+  register: kubernetes_loaded_modules
+
+- name: Load missing Kubernetes kernel modules
+  ansible.builtin.command:
+    argv: [modprobe, "{{ item.item }}"]
+  loop: "{{ kubernetes_loaded_modules.results }}"
+  when: not item.stat.exists
+  changed_when: true
 
 - name: Configure Kubernetes bridge and forwarding sysctls
   ansible.posix.sysctl:

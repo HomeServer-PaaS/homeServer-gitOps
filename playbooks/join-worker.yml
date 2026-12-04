@@ -1,145 +1,223 @@
 ---
-- name: Join exactly one prepared worker to the existing cluster
-  hosts: onprem_workers
-  gather_facts: true
+- name: Join one VM Worker to its selected new VM Control Plane
+  hosts: vm_workers
+  gather_facts: false
   serial: 1
   any_errors_fatal: true
   become: true
 
   pre_tasks:
-    - name: Require exactly one selected worker
+    - name: Require one selected VM Worker and an explicit VM Control Plane
       ansible.builtin.assert:
         that:
+          - ansible_limit is defined
+          - ansible_limit == inventory_hostname
           - ansible_play_hosts_all | length == 1
-        fail_msg: Use --limit with exactly one worker SSH alias.
+          - inventory_hostname in groups.get('vm_workers', [])
+          - inventory_hostname not in groups.get('libvirt_hosts', [])
+          - inventory_hostname not in groups.get('vm_control_planes', [])
+          - vm_role | default('') == 'worker'
+          - target_control_plane is defined
+          - target_control_plane in groups.get('vm_control_planes', [])
+          - groups.get('vm_control_planes', []) | length == 1
+          - kubernetes_node_name == inventory_hostname
+          - kubernetes_node_ip | default('') | length > 0
+        fail_msg: Select exactly one VM Worker with --limit and a target in vm_control_planes.
+      delegate_to: localhost
+      connection: local
+      become: false
 
-    - name: Require explicit Calico address confirmation
+    - name: Read the selected Worker facts
+      ansible.builtin.setup:
+
+    - name: Confirm the Worker owns its intended wired address
       ansible.builtin.assert:
         that:
-          - calico_node_addressing_verified | bool
-          - calico_expected_node_ip == kubernetes_node_ip
           - kubernetes_node_ip in ansible_facts.all_ipv4_addresses
-        fail_msg: >-
-          Confirm that the existing Calico Operator selects
-          {{ calico_expected_node_ip }} for this worker, then set
-          calico_node_addressing_verified=true in host/group vars. This project
-          will not change the cluster's Calico configuration.
 
-    - name: Require explicit network path confirmation
+    - name: Require the selected Control Plane to have a wired Node address
       ansible.builtin.assert:
         that:
-          - control_plane_to_worker_10250_verified | bool
-          - node_to_node_vxlan_4789_verified | bool
-          - calico_typha_deployment_checked | bool
-          - not calico_typha_in_use | bool or calico_typha_5473_verified | bool
-        fail_msg: >-
-          Confirm Control Plane-to-Worker TCP 10250, node-to-node VXLAN UDP
-          4789, and TCP 5473 if Typha is deployed. This project does not
-          change firewall or network settings.
+          - target_control_plane not in groups.get('libvirt_hosts', [])
+          - hostvars[target_control_plane].vm_role | default('') == 'control-plane'
+          - hostvars[target_control_plane].kubernetes_node_ip is defined
+          - hostvars[target_control_plane].kubernetes_node_name == target_control_plane
+          - hostvars[target_control_plane].kubernetes_node_ip != kubernetes_node_ip
+          - hostvars[target_control_plane].kubernetes_cni | default('none') == 'calico'
+        fail_msg: The selected new VM Control Plane must have a wired address and installed Calico.
 
-    - name: Refuse an already joined or partially initialized worker
+    - name: Set the new VM API endpoint from the explicitly selected target
+      ansible.builtin.set_fact:
+        join_api_host: "{{ hostvars[target_control_plane].kubernetes_node_ip }}"
+        join_api_endpoint: "{{ hostvars[target_control_plane].kubernetes_node_ip }}:{{ kubernetes_api_port | default(6443) }}"
+
+    - name: Detect existing or partial Worker membership
       ansible.builtin.stat:
-        path: /etc/kubernetes/kubelet.conf
-      register: worker_kubelet_conf
+        path: "{{ item }}"
+      loop:
+        - /etc/kubernetes/kubelet.conf
+        - /etc/kubernetes/bootstrap-kubelet.conf
+        - /etc/kubernetes/admin.conf
+        - /etc/kubernetes/manifests
+        - /var/lib/etcd
+      register: worker_cluster_state
 
-    - name: Stop if kubeadm state already exists
+    - name: Stop rather than reset or rejoin a Worker
       ansible.builtin.assert:
         that:
-          - not worker_kubelet_conf.stat.exists
-        fail_msg: >-
-          /etc/kubernetes/kubelet.conf already exists. Verify the node manually;
-          no reset or automatic rejoin is performed.
+          - worker_cluster_state.results | selectattr('stat.exists') | list | length == 0
+        fail_msg: Existing or partial Kubernetes state requires manual investigation; do not reset or rejoin automatically.
 
-    - name: Recheck worker-to-API TCP access immediately before token creation
+    - name: Check the Worker can reach its selected VM API
       ansible.builtin.wait_for:
-        host: "{{ kubernetes_api_host }}"
-        port: "{{ kubernetes_api_port }}"
+        host: "{{ join_api_host }}"
+        port: "{{ kubernetes_api_port | default(6443) | int }}"
         state: started
         connect_timeout: 3
-        timeout: 5
+        timeout: 10
       changed_when: false
 
-    - name: Confirm containerd CRI socket is active
+    - name: Confirm containerd CRI is active on the Worker
       ansible.builtin.command:
-        argv:
-          - /usr/local/bin/ctr
-          - --address
-          - /run/containerd/containerd.sock
-          - plugins
-          - ls
+        argv: [/usr/local/bin/ctr, --address, /run/containerd/containerd.sock, plugins, ls]
       register: containerd_plugins
       changed_when: false
       failed_when: >-
         containerd_plugins.rc != 0 or
-        'io.containerd.cri.v1.runtime' not in containerd_plugins.stdout
+        not (containerd_plugins.stdout | regex_search('(?m)^io\.containerd\.cri\.v1\s+runtime\s+.*\bok\s*$'))
 
-    - name: Recheck the control-plane Kubernetes version
+    - name: Read the selected VM Control Plane Kubernetes version
       ansible.builtin.command:
         argv: [kubectl, --kubeconfig, /etc/kubernetes/admin.conf, version, --output=json]
-      delegate_to: "{{ groups['control_plane'] | first }}"
-      become: true
+      delegate_to: "{{ target_control_plane }}"
       register: join_control_plane_version
       changed_when: false
 
-    - name: Refuse a version mismatch before creating a token
+    - name: Reject a mismatched API version
       ansible.builtin.assert:
         that:
           - (join_control_plane_version.stdout | from_json).serverVersion.gitVersion == ('v' ~ kubernetes_version)
-        fail_msg: The Control Plane version no longer matches this Inventory.
 
-    - name: Recheck the API endpoint certificate SAN
+    - name: Read the selected API certificate SANs
       ansible.builtin.command:
         argv: [openssl, x509, -in, /etc/kubernetes/pki/apiserver.crt, -noout, -ext, subjectAltName]
-      delegate_to: "{{ groups['control_plane'] | first }}"
-      become: true
+      delegate_to: "{{ target_control_plane }}"
       register: join_api_certificate_sans
       changed_when: false
 
-    - name: Refuse an API endpoint absent from the certificate SANs
+    - name: Require the exact wired API address in the certificate SANs
       ansible.builtin.assert:
         that:
-          - kubernetes_api_host in join_api_certificate_sans.stdout
-        fail_msg: The configured API address is not in the Control Plane certificate SANs.
+          - "('IP Address:' ~ join_api_host) in (join_api_certificate_sans.stdout | regex_findall('IP Address:[0-9.]+'))"
+        fail_msg: Selected VM API address is absent from the API certificate SANs.
 
-    - name: Create a 15-minute bootstrap token on the Control Plane
+    - name: Read the selected cluster Calico Installation
+      ansible.builtin.command:
+        argv: [kubectl, --kubeconfig, /etc/kubernetes/admin.conf, get, installation, default, --output=json]
+      delegate_to: "{{ target_control_plane }}"
+      register: join_calico_installation
+      changed_when: false
+
+    - name: Validate the Worker address against Calico's configured CIDRs
       ansible.builtin.command:
         argv:
-          - kubeadm
-          - token
-          - create
-          - --ttl
-          - "{{ bootstrap_token_ttl }}"
-      delegate_to: "{{ groups['control_plane'] | first }}"
-      become: true
-      register: short_lived_bootstrap_token
-      changed_when: true
-      no_log: true
+          - python3
+          - -c
+          - "import ipaddress,json,sys; data=json.load(sys.stdin); cidrs=data['spec']['calicoNetwork']['nodeAddressAutodetectionV4']['cidrs']; ip=ipaddress.ip_address(sys.argv[1]); sys.exit(0 if cidrs and any(ip in ipaddress.ip_network(c, strict=False) for c in cidrs) else 1)"
+          - "{{ kubernetes_node_ip }}"
+        stdin: "{{ join_calico_installation.stdout }}"
+      delegate_to: "{{ target_control_plane }}"
+      changed_when: false
 
-    - name: Calculate the Control Plane CA SPKI hash
+    - name: Detect whether Calico Typha is actually deployed
+      ansible.builtin.command:
+        argv: [kubectl, --kubeconfig, /etc/kubernetes/admin.conf, -n, calico-system, get, deployment, calico-typha, --output=json]
+      delegate_to: "{{ target_control_plane }}"
+      register: join_typha_deployment
+      changed_when: false
+      failed_when: join_typha_deployment.rc != 0 and 'NotFound' not in join_typha_deployment.stderr
+
+    - name: Read ready Typha endpoints when Typha is deployed
+      ansible.builtin.command:
+        argv: [kubectl, --kubeconfig, /etc/kubernetes/admin.conf, -n, calico-system, get, endpoints, calico-typha, --output=json]
+      delegate_to: "{{ target_control_plane }}"
+      register: join_typha_endpoints
+      changed_when: false
+      when: join_typha_deployment.rc == 0
+
+    - name: Require reachable Typha endpoints when Typha is deployed
+      ansible.builtin.assert:
+        that:
+          - "(join_typha_endpoints.stdout | from_json).subsets | default([]) | length > 0"
+          - "((join_typha_endpoints.stdout | from_json).subsets | map(attribute='addresses') | flatten | length) > 0"
+        fail_msg: Typha is deployed but has no ready endpoints.
+      when: join_typha_deployment.rc == 0
+
+    - name: Check each active Typha endpoint from the Worker
+      ansible.builtin.wait_for:
+        host: "{{ item.ip }}"
+        port: 5473
+        timeout: 5
+        connect_timeout: 3
+      loop: "{{ ((join_typha_endpoints.stdout | from_json).subsets | default([]) | map(attribute='addresses') | flatten) if join_typha_deployment.rc == 0 else [] }}"
+      changed_when: false
+
+    - name: Calculate the selected VM Control Plane CA pin
       ansible.builtin.shell: |
         set -o pipefail
         openssl x509 -pubkey -in /etc/kubernetes/pki/ca.crt -noout | openssl pkey -pubin -outform DER | sha256sum
       args:
         executable: /bin/bash
-      delegate_to: "{{ groups['control_plane'] | first }}"
-      become: true
-      register: control_plane_ca_hash
+      delegate_to: "{{ target_control_plane }}"
+      register: join_ca_hash
       changed_when: false
       no_log: true
 
   tasks:
-    - name: Join the selected worker with the verified endpoint and CA pin
-      ansible.builtin.command:
-        argv:
-          - kubeadm
-          - join
-          - "{{ kubernetes_api_endpoint }}"
-          - --token
-          - "{{ short_lived_bootstrap_token.stdout }}"
-          - --discovery-token-ca-cert-hash
-          - "sha256:{{ control_plane_ca_hash.stdout.split()[0] }}"
-          - --cri-socket
-          - "{{ kubernetes_cri_socket }}"
-      register: worker_join_result
-      changed_when: true
+    - name: Join with a short-lived token in a restricted temporary configuration
+      block:
+        - name: Allocate a restricted join configuration on the Worker
+          ansible.builtin.tempfile:
+            state: file
+            path: /run
+            prefix: kubeadm-join-
+            suffix: .yaml
+          register: join_config_file
+
+        - name: Mint a short-lived token on the selected VM Control Plane
+          ansible.builtin.command:
+            argv: [kubeadm, token, create, --ttl, "{{ bootstrap_token_ttl | default('15m') }}"]
+          delegate_to: "{{ target_control_plane }}"
+          register: join_token
+          changed_when: true
+
+        - name: Write the Worker join configuration without CLI secrets
+          ansible.builtin.copy:
+            dest: "{{ join_config_file.path }}"
+            mode: '0600'
+            content: "{{ join_configuration | to_nice_yaml }}"
+          vars:
+            join_configuration:
+              apiVersion: kubeadm.k8s.io/v1beta4
+              kind: JoinConfiguration
+              discovery:
+                bootstrapToken:
+                  apiServerEndpoint: "{{ join_api_endpoint }}"
+                  token: "{{ join_token.stdout | trim }}"
+                  caCertHashes:
+                    - "sha256:{{ join_ca_hash.stdout.split()[0] }}"
+              nodeRegistration:
+                name: "{{ kubernetes_node_name }}"
+                criSocket: "{{ kubernetes_cri_socket }}"
+
+        - name: Join the selected VM cluster
+          ansible.builtin.command:
+            argv: [kubeadm, join, --config, "{{ join_config_file.path }}"]
+          changed_when: true
+      always:
+        - name: Remove temporary join configuration even on failure
+          ansible.builtin.file:
+            path: "{{ join_config_file.path }}"
+            state: absent
+          when: join_config_file.path is defined
       no_log: true

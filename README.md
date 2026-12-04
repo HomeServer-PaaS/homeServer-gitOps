@@ -1,185 +1,129 @@
-# 🏠 Ansible 기반 Kubernetes Worker 노드 설정 자동화
+# 🏠 홈 VM Kubernetes 클러스터 Ansible 자동화
 
-기존 kubeadm 클러스터에 Ubuntu 온프레미스 서버를 Worker로 추가하기 위한 Ansible 프로젝트입니다. Ansible Controller는 Docker Compose 컨테이너에서 실행하며, 관리 대상 서버에는 Ansible을 설치하지 않습니다.
+두 물리 libvirt 호스트의 유선 브리지를 안전장치와 함께 준비하고, 별도로 생성한 Ubuntu VM에 새 kubeadm Control Plane과 Worker를 구성합니다. Controller는 Docker Compose 컨테이너에서 실행합니다. 이 저장소는 기존 물리 클러스터에 Worker를 추가하지 않습니다.
 
-> ⚠️ **운영 전에 확인하세요**
+> ⚠️ **실행 전 확인**
 >
-> 저장소의 <code>inventory/example/</code>은 문서용 주소와 예시 호스트명만 사용합니다. 실제 서버 설정으로 복사·수정하기 전에는 사용할 수 없습니다. Join은 API 경로, 노드 주소, Calico 및 네트워크 확인값이 충족되지 않으면 중단됩니다.
+> `inventory/example/`은 예약 문서 주소와 가짜 별칭만 사용하며 실제 서버에 적용할 수 없습니다. 물리 호스트의 네트워크 변경과 VM의 클러스터 초기화는 실제 서비스에 영향을 줄 수 있으므로, 운영 인벤토리·접속 복구 경로·기존 클러스터의 Pod 통신·호스트별 가용 메모리를 별도 검토한 뒤 한 대씩 실행하세요. 이 문서의 명령은 실행 예시이며 이 저장소에서 실호스트에 적용한 기록이 아닙니다.
 
 ## 🧭 한눈에 보기
 
 | 구분 | 내용 |
 |---|---|
-| 목적 | 기존 kubeadm 클러스터에 Worker 한 대씩 추가 |
-| 실행 위치 | Docker Engine이 설치된 Controller에서 Docker Compose로 실행 |
-| 대상 OS | Ubuntu 24.04, x86_64 (예시 인벤토리 기본값) |
-| 기본 구성 | Kubernetes 1.37.0 · containerd 2.3.6 · runc 1.5.2 |
-| 공개 인벤토리 | 문서용 주소와 <code>.example.invalid</code> 호스트명만 포함 |
-| 운영 인벤토리 | <code>inventory/production/</code>에 생성하며 Git 및 Docker 빌드 컨텍스트에서 제외 |
+| 목적 | 새 홈 전용 VM 클러스터의 호스트 브리지, OS·런타임 준비, `kubeadm init`/`join`, 검증 |
+| 실행 위치 | Docker Engine과 Compose가 있는 Ansible Controller |
+| 대상 | 두 물리 libvirt 호스트와 별도 Control Plane VM 한 대·Worker VM들 |
+| 기본 구성 | Ubuntu 24.04 x86_64 · Kubernetes 1.37.0 · containerd 2.3.6 · runc 1.5.2 (예시 버전) |
+| VM 수명주기 | 별도 비공개 Terraform/libvirt 프로젝트. 이 저장소에는 Terraform 코드가 없음 |
+| 운영 정보 | `inventory/production/`에 보관하며 Git·Docker 이미지에서 제외 |
 
 ## 🔄 실행 단계
 
-| 단계 | Playbook | 동작 |
+| 순서 | Playbook | 동작 |
 |---|---|---|
-| 1. 사전 점검 | [preflight.yml](playbooks/preflight.yml) | Worker와 Control Plane의 OS·리소스·기존 상태·API 경로·인증서·버전 확인. 호스트 설정은 변경하지 않음 |
-| 2. Worker 준비 | [prepare-worker.yml](playbooks/prepare-worker.yml) | 선택한 Worker에 커널 설정, containerd, kubeadm·kubelet 및 Node IP 구성 |
-| 3. 클러스터 가입 | [join-worker.yml](playbooks/join-worker.yml) | Control Plane에서 단기 토큰을 발급하고 선택한 Worker 한 대를 가입 |
-| 4. 가입 확인 | [verify-worker.yml](playbooks/verify-worker.yml) | Node 상태와 kubelet, Calico, CSI, kube-proxy 확인 |
-
-![Ansible Controller와 Control Plane·선택한 Worker 사이의 SSH, 토큰 발급, kubeadm join, kubelet API 흐름](docs/images/01-join-flow.png)
+| 1 | [host-bridge.yml](playbooks/host-bridge.yml) | 물리 호스트 한 대의 유선 브리지 전환, 시간 제한 롤백과 기존 클러스터 점검 |
+| 2 | 별도 Terraform 프로젝트 | VM 생성, cloud-init 네트워크·SSH, 비밀 없는 VM 매핑 출력 |
+| 3 | [preflight.yml](playbooks/preflight.yml) | 선택한 VM의 사전 상태와 신규 클러스터 경로 확인 (읽기 전용) |
+| 4 | [prepare-node.yml](playbooks/prepare-node.yml) | VM에 커널 설정, containerd, kubeadm·kubelet 설치 |
+| 5 | [init-control-plane.yml](playbooks/init-control-plane.yml) | 새 VM의 단일 Control Plane 초기화 |
+| 6 | 별도 CNI 설치 | 새 클러스터에 CNI를 설치하고 Node IP·Pod 대역을 확인 (이 저장소의 자동화 밖) |
+| 7 | [join-worker.yml](playbooks/join-worker.yml) | Worker VM 한 대를 명시한 새 VM Control Plane에 가입 |
+| 8 | [verify-node.yml](playbooks/verify-node.yml) | Node/IP/API/kubelet/Pod 상태 및 Worker 간 Pod 통신 확인 |
 
 ## 🛡️ 안전장치와 범위
 
 | 항목 | 동작 |
 |---|---|
-| 대상 제한 | 사전 점검·가입·검증은 한 번에 Worker 한 대만 처리합니다. 실행 때 <code>--limit</code>으로 SSH 별칭 하나를 지정해야 합니다. |
-| 토큰 보호 | Join 시 15분 만료 토큰을 사용하고 토큰과 Join 명령은 Ansible 출력에서 숨깁니다(<code>no_log</code>). |
-| 기존 상태 보호 | 이미 Kubernetes 상태나 관리되지 않는 containerd가 있으면 자동 초기화·교체하지 않고 멈춥니다. <code>kubeadm reset</code>이나 자동 재가입을 실행하지 않습니다. |
-| 네트워크 | UFW, Netplan, 라우터, 스위치, Wi-Fi, Docker 라우팅을 변경하지 않습니다. |
-| Calico | Operator나 Calico 설정을 변경하지 않습니다. 주소 자동 감지 결과를 사람이 확인해야 합니다. |
-| 클러스터 범위 | Control Plane의 Kubernetes 패키지나 서비스를 설치·업그레이드하지 않습니다. 앱 배포, 스토리지, kubeconfig, 노드 제거도 관리하지 않습니다. |
-
-## 📦 예시 버전
-
-다음은 저장소 예시 인벤토리의 기본값입니다. 실제 사용 전 Control Plane과 대상 서버에 맞는지 확인하세요.
-
-| 구성 요소 | 기본 버전 | 참고 |
-|---|---:|---|
-| Ansible Core | 2.22.0 | Controller 컨테이너에 설치 |
-| Python | 3.14 | Controller 이미지 기준 |
-| <code>ansible.posix</code> | 2.2.2 | Ansible Collection |
-| Kubernetes 패키지 | 1.37.0 | stable v1.37 저장소 사용 |
-| containerd | 2.3.6 | 업스트림 릴리스 체크섬 확인 |
-| runc | 1.5.2 | 업스트림 바이너리 체크섬 확인 |
-
-Kubernetes 패키지는 설치 후 해당 버전으로 고정됩니다. 기존 containerd 바이너리나 설정이 감지되면 덮어쓰지 않고 중단합니다.
+| 대상 제한 | 상태 변경 Playbook은 `--limit`으로 VM 또는 물리 호스트 **한 대**만 지정합니다. 물리 호스트는 `libvirt_hosts`, VM은 `vm_control_planes`/`vm_workers`로 분리합니다. |
+| 브리지 롤백 | 변경 전 Netplan 백업과 시간 제한 롤백을 예약합니다. 관리 SSH·유선 경로·기존 클러스터의 Node/Calico/Pod 통신을 검증하지 못하면 롤백 예약을 유지하고 중단합니다. 접속 경로와 방화벽 동작은 실호스트에서 재검증해야 합니다. |
+| 기존 상태 | 기존 물리 클러스터에 `kubeadm`을 실행하지 않습니다. VM에서 기존 Kubernetes/런타임 상태를 만나면 reset·재가입·데이터 삭제 없이 중단합니다. |
+| 가입 대상 | `target_control_plane`은 신규 VM Control Plane 그룹의 명시적 별칭이어야 합니다. 첫 번째 그룹 호스트를 임의로 고르지 않습니다. |
+| 토큰 | 초기화 토큰은 짧은 TTL이며 Worker마다 별도의 단기 토큰을 만듭니다. Worker 토큰과 CA pin은 `0600` 임시 kubeadm 설정으로 전달하고 성공·실패 모두에서 파일을 지웁니다. 비밀을 CLI 인자·Ansible 출력·Git에 남기지 않습니다. |
+| 수동 경계 | VM 생성, 물리 호스트의 libvirt 설치·포워딩/NAT 준비, CNI 설치, 앱 이전, 백업과 VM·Node 제거는 자동화하지 않습니다. 기존 Wi-Fi/관리 경로와 라우터 설정은 변경하지 않습니다. |
+| 재실행 | `preflight`는 깨끗한 VM에만 사용하고 `prepare-node`와 init/join은 이미 준비·가입된 VM을 다시 변경하지 않습니다. `verify-node`는 재실행 가능하며 Worker 검증용 임시 Pod는 종료 시 삭제합니다. |
 
 ## ✅ 시작 전 준비
 
-- Controller에 Docker Engine과 Docker Compose 플러그인을 설치합니다.
-- 적절한 키를 노트북의 <code>ssh-agent</code>에 등록합니다.
-- Controller 컨테이너에서 해석할 SSH 별칭과 <code>known_hosts</code> 항목을 준비합니다.
-- SSH 사용자에게 대상 서버에서 사용할 sudo 암호를 준비합니다. 암호를 인벤토리나 Git에 저장하지 마세요.
-- Controller 컨테이너에서 SSH 대상에 접근할 수 있고, Worker에서 Kubernetes API에 접근할 수 있는지 확인합니다.
+- Controller의 Docker Engine/Compose, SSH agent, SSH 별칭, `known_hosts`를 준비합니다. 이미지에는 개인키를 넣지 않습니다. VM의 SSH 키는 최초 신뢰 후 변경을 거부하도록 VM 별칭에만 `accept-new`를 쓰며, 물리 호스트는 기존 호스트 키 검사를 유지합니다.
+- 물리 호스트의 Netplan 원본과 NIC/주소, 별도의 관리 SSH 연결, 유선 상대, 기존 클러스터의 실제 Pod→서비스 통신 검사 대상을 확인합니다. 롤백 타이머를 취소하기 전에 별도 접속 세션에서도 정상 동작을 확인하세요.
+- 물리 호스트의 IP forwarding 영속화와 libvirt `default` NAT·UFW 공존 여부는 **별도 수동 준비 단계**에서 확인합니다. 브리지 Playbook이 NAT 또는 forwarding을 조용히 설정하지 않습니다.
+- 각 물리 호스트의 OS 인식 메모리·실제 가용량·기존 서비스 사용량과 VM 배치 후 여유를 측정합니다. 예시 인벤토리의 주소나 임의의 사양을 운영값으로 간주하지 마세요.
+- 새 VM의 유선 주소는 Kubernetes Node IP이며, 별도 libvirt NAT NIC가 기본 인터넷 경로를 제공합니다. VM→새 API `6443`, 새 Control Plane→Worker kubelet `10250`, Calico 사용 시 노드 간 VXLAN UDP `4789` 경로를 검증합니다.
 
-<code>compose.yml</code>은 SSH 설정과 <code>known_hosts</code>를 읽기 전용으로 연결하고, 인증에는 전달된 SSH Agent를 사용합니다. 개인키 파일은 컨테이너에 마운트하지 않으며 SSH 호스트 키 검사를 유지합니다. Controller는 Docker 기본 bridge 네트워크를 사용하고, 이 프로젝트는 호스트나 Docker 라우팅을 변경하지 않습니다.
+## 🗂️ 운영 인벤토리
 
-## 🗂️ 운영 인벤토리 준비
+공개 예시 `inventory/example/hosts.yml`은 예약 주소·가짜 별칭을 사용합니다. 운영 인벤토리는 `inventory/production/` 아래 별도 파일로 구성해 **디렉터리**를 `-i`로 지정합니다. 예시의 물리 호스트 그룹과 설정을 비공개 `hosts.yml` 및 `host_vars`에 복사하고, 별도 Terraform 프로젝트의 **비밀 없는** VM 매핑을 `vms.yml`로 생성할 수 있습니다. `vms.yml`에는 `vm_control_planes`·`vm_workers`, `ansible_host`, `ansible_user`, ProxyJump, `vm_role`, `kubernetes_node_name`, `kubernetes_node_ip`, Worker의 `target_control_plane`을 넣습니다. Control Plane의 CNI, Pod·Service CIDR, 인증서 SAN과 공통 버전 설정도 비공개 인벤토리에 명시합니다.
 
-기본 인벤토리는 안전한 예시인 <code>inventory/example/hosts.yml</code>을 가리킵니다. 예시 주소는 라우팅용이 아닌 예약 문서 대역이며, SSH 호스트명은 <code>.example.invalid</code>입니다.
-
-예시를 로컬 운영 인벤토리로 복사합니다.
-
-~~~bash
+```bash
 mkdir -p inventory/production
-cp -a inventory/example/. inventory/production/
-~~~
+# 별도 Terraform 프로젝트의 output 형식을 확인한 뒤 비밀 없는 매핑만 기록합니다.
+# terraform output -raw ansible_inventory > inventory/production/vms.yml
+# 예시 파일은 운영 인벤토리를 작성할 때의 형식 참고용이며 그대로 실행하지 않습니다.
+```
 
-| 파일 | 수정할 내용 |
-|---|---|
-| <code>hosts.yml</code> | Control Plane 및 Worker 호스트 별칭. <code>control_plane</code>, <code>onprem_workers</code> 그룹은 유지 |
-| <code>host_vars/*.yml</code> | Controller에서 접속 가능한 SSH 별칭을 <code>ansible_host</code>에 지정 |
-| <code>group_vars/all.yml</code> | 기존 클러스터와 일치하는 API 주소·포트 및 Kubernetes 버전 |
-| <code>group_vars/onprem_workers.yml</code> | Worker의 실제 Node IP와 Kubernetes Node 이름 |
-
-<code>inventory/production/</code>은 <code>.gitignore</code>와 <code>.dockerignore</code>에서 제외됩니다. 로컬 실제 인벤토리와 비밀 파일을 저장소에 추가하지 마세요. Ansible Vault를 사용하는 경우 암호 파일도 저장소 밖에 둡니다.
-
-## 🌐 가입 전 네트워크 확인
-
-아래 경로와 주소는 자동으로 설정하지 않습니다. Join 전에 현재 환경에서 직접 확인하고, 확인한 항목만 로컬 Worker 인벤토리에서 허용값으로 바꾸세요.
-
-| 확인 항목 | 통신 방향 | 확인할 값 |
-|---|---|---|
-| Kubernetes API | Worker → API 서버, TCP 6443 | 연결 가능 여부와 API 인증서 SAN에 API 주소가 있는지 |
-| kubelet API | Control Plane → Worker, TCP 10250 | Control Plane에서 Worker 주소에 연결되는지 |
-| Calico VXLAN | 노드 간, UDP 4789 | 실제 Calico 모드와 노드 간 경로 |
-| Calico Node 주소 | Calico Operator 주소 자동 감지 | Worker가 사용할 주소가 <code>kubernetes_node_ip</code>와 일치하는지 |
-| Typha | Typha를 쓰는 경우 Worker → Typha, TCP 5473 | Typha 배포 여부와 사용 시 연결 가능 여부 |
-
-예시 인벤토리의 확인 변수는 모두 기본값이 <code>false</code>입니다.
-
-| 확인 후 변경할 변수 | 확인 내용 |
-|---|---|
-| <code>calico_node_addressing_verified</code> | Calico가 선택할 Worker 주소 확인 |
-| <code>control_plane_to_worker_10250_verified</code> | TCP 10250 경로 확인 |
-| <code>node_to_node_vxlan_4789_verified</code> | VXLAN UDP 4789 경로 확인 |
-| <code>calico_typha_deployment_checked</code> | Typha 배포 여부 확인 |
-| <code>calico_typha_in_use</code>, <code>calico_typha_5473_verified</code> | Typha가 사용될 때 TCP 5473 경로 확인 |
-
-경로가 확인되지 않았거나 사전 점검이 실패하면 Join 단계로 진행하지 마세요. 방화벽·라우팅·Calico 문제는 이 프로젝트 밖에서 해결해야 합니다.
+운영 Inventory, 자격증명, 실제 호스트 식별자, 인증서, kubeconfig, 토큰은 Git에 올리지 않습니다. SSH 컨테이너 설정은 `compose.yml`/`ansible.cfg`를 참고하세요. VM의 host key가 재생성되어 변경된 경우 기존 키를 검토한 뒤 수동으로 갱신합니다.
 
 ## 🚀 실행 방법
 
-프로젝트 루트에서 실행합니다. 아래 명령의 <code>worker-01</code>은 운영 인벤토리에 등록한 Worker SSH 별칭으로 바꿔 사용하세요. 배포 명령은 실수 방지를 위해 로컬 운영 인벤토리를 명시합니다.
+모든 예시는 저장소 루트에서 실행합니다. 예시 별칭은 운영 인벤토리의 해당 VM/호스트 별칭으로 바꿉니다. `inventory/production/`이 없으면 실행하지 마세요.
 
-### 1. Controller 이미지 준비 및 SSH 확인
+### 1. Controller 빌드와 접속 확인
 
-~~~bash
+읽기 전용으로 실행 환경과 대상 SSH 경로를 확인합니다.
+
+```bash
 docker compose build ansible
-docker compose run --rm ansible ansible all -i inventory/production/hosts.yml -m ping
-~~~
+docker compose run --rm ansible ansible -i inventory/production/ all -m ping --limit vm-cp-01
+```
 
-### 2. 읽기 전용 사전 점검
+### 2. 물리 호스트 브리지 준비
 
-~~~bash
-docker compose run --rm ansible ansible-playbook \
-  -i inventory/production/hosts.yml \
-  playbooks/preflight.yml \
-  --limit worker-01 \
-  --ask-become-pass
-~~~
+**유선 Netplan과 필요 시 방화벽을 변경**합니다. 실제 서비스가 있는 호스트를 포함해 한 대씩 수행하고, 롤백 타이머·독립 관리 접속·기존 클러스터 Pod 통신 결과를 직접 확인한 뒤 다음 호스트로 진행합니다. 호스트의 `sudo` 비밀번호가 필요한 경우 `--ask-become-pass`를 사용합니다.
 
-사전 점검이 실패하면 원인을 확인하고 먼저 해결합니다. 점검을 우회해 다음 단계로 진행하지 마세요.
+```bash
+docker compose run --rm ansible ansible-playbook -i inventory/production/ \
+  playbooks/host-bridge.yml --limit hypervisor-a --ask-become-pass
+```
 
-### 3. Worker 준비
+### 3. VM 생성과 준비
 
-이 단계부터 선택한 Worker의 OS 설정과 패키지가 변경됩니다.
+VM 생성은 별도 Terraform 프로젝트에서 검토된 `plan`으로 수행합니다. 새 VM 한 대에 대해 읽기 전용 preflight를 통과한 후에만 OS를 변경합니다.
 
-~~~bash
-docker compose run --rm ansible ansible-playbook \
-  -i inventory/production/hosts.yml \
-  playbooks/prepare-worker.yml \
-  --limit worker-01 \
-  --ask-become-pass
-~~~
+```bash
+docker compose run --rm ansible ansible-playbook -i inventory/production/ playbooks/preflight.yml --limit vm-cp-01
+docker compose run --rm ansible ansible-playbook -i inventory/production/ playbooks/prepare-node.yml --limit vm-cp-01
+```
 
-### 4. Worker 가입
+### 4. 신규 Control Plane 초기화
 
-네트워크 경로, API 인증서, Node IP, Calico 주소를 확인하고 로컬 인벤토리의 확인 변수를 설정한 뒤 실행합니다.
+새 VM에만 `kubeadm init`을 실행합니다. CNI 설치 전에는 Node가 `NotReady`일 수 있습니다.
 
-~~~bash
-docker compose run --rm ansible ansible-playbook \
-  -i inventory/production/hosts.yml \
-  playbooks/join-worker.yml \
-  --limit worker-01 \
-  --ask-become-pass
-~~~
+```bash
+docker compose run --rm ansible ansible-playbook -i inventory/production/ playbooks/init-control-plane.yml --limit vm-cp-01
+docker compose run --rm ansible ansible-playbook -i inventory/production/ playbooks/verify-node.yml --limit vm-cp-01
+```
 
-### 5. 가입 후 읽기 전용 확인
+이후 **새 클러스터에** Calico를 별도 설치하고, 실제 Pod CIDR·Node IP 자동 탐지 범위·Control Plane Ready를 확인합니다. CNI 준비 후 `verify-node.yml --limit vm-cp-01 -e verify_cni_ready=true`로 다시 검증합니다.
 
-~~~bash
-docker compose run --rm ansible ansible-playbook \
-  -i inventory/production/hosts.yml \
-  playbooks/verify-worker.yml \
-  --limit worker-01 \
-  --ask-become-pass
-~~~
+### 5. Worker 한 대씩 가입·검증
 
-추가 Worker는 호스트와 <code>host_vars</code>를 한 대씩 등록합니다. 최초 준비와 가입은 매번 Worker 한 대만 대상으로 실행하세요.
+Worker별로 preflight → 준비 → 가입 → 검증을 수행합니다. 검증은 임시 Pod 두 개를 만들어 **양방향 Pod IP 통신**을 확인하고 종료 시 삭제합니다. 실패한 VM을 자동으로 reset·rejoin하지 않습니다.
 
-## 📁 저장소 구성
+```bash
+docker compose run --rm ansible ansible-playbook -i inventory/production/ playbooks/preflight.yml --limit vm-wk-01
+docker compose run --rm ansible ansible-playbook -i inventory/production/ playbooks/prepare-node.yml --limit vm-wk-01
+docker compose run --rm ansible ansible-playbook -i inventory/production/ playbooks/join-worker.yml --limit vm-wk-01
+docker compose run --rm ansible ansible-playbook -i inventory/production/ playbooks/verify-node.yml --limit vm-wk-01
+```
 
-~~~text
-.
-├── Dockerfile
-├── compose.yml
-├── ansible.cfg
-├── requirements-controller.txt
-├── requirements.yml
-├── inventory/
-│   └── example/
-├── playbooks/
-└── roles/
-~~~
+## 📁 저장소 구성과 로컬 검사
 
-기본 Inventory는 문서용 예시입니다. 실제 배포 명령에는 로컬 인벤토리 경로를 <code>-i inventory/production/hosts.yml</code>로 지정해야 합니다.
+`playbooks/`는 단계별 실행, `roles/`는 브리지·공통 OS·containerd·Kubernetes 패키지 준비, `inventory/example/`은 비배포용 예시입니다. CI는 예시 인벤토리를 이용한 문법·정적 검사만 수행하며 홈 호스트에는 접속하지 않습니다.
+
+```bash
+docker build -t homelab-ansible-check .
+for playbook in playbooks/*.yml; do
+  docker run --rm -v "$PWD:/workspace:ro" -w /workspace homelab-ansible-check \
+    ansible-playbook -i inventory/example/hosts.yml --syntax-check "$playbook"
+done
+```

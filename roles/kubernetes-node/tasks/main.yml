@@ -8,7 +8,7 @@
       - kubernetes_node_ip | length > 0
     fail_msg: >-
       Set the Kubernetes version, Node name, and Node IP in Inventory before
-      preparing a worker.
+      preparing a VM node.
 
 - name: Ensure apt prerequisites are installed
   ansible.builtin.apt:

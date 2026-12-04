@@ -1,0 +1,9 @@
+#!/bin/sh
+set -eu
+cp /var/lib/home-server-ansible/bridge-rollback/original.yaml {{ netplan_wired_file }}
+chmod 0600 {{ netplan_wired_file }}
+netplan generate
+netplan apply
+{% if bridge_ufw_new_rule | bool %}
+ufw route delete allow in on {{ bridge_name }} out on {{ bridge_name }} from {{ bridge_wired_subnet }} to {{ bridge_wired_subnet }} || true
+{% endif %}
