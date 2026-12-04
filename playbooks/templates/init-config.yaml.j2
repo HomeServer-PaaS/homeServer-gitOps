@@ -1,0 +1,20 @@
+apiVersion: kubeadm.k8s.io/v1beta4
+kind: InitConfiguration
+bootstrapTokens:
+  - ttl: {{ initial_bootstrap_token_ttl | to_json }}
+localAPIEndpoint:
+  advertiseAddress: {{ kubernetes_node_ip | to_json }}
+  bindPort: {{ kubernetes_api_port }}
+nodeRegistration:
+  name: {{ kubernetes_node_name | to_json }}
+  criSocket: {{ kubernetes_cri_socket | to_json }}
+---
+apiVersion: kubeadm.k8s.io/v1beta4
+kind: ClusterConfiguration
+kubernetesVersion: {{ kubernetes_version | to_json }}
+controlPlaneEndpoint: {{ (kubernetes_node_ip ~ ':' ~ kubernetes_api_port) | to_json }}
+networking:
+  podSubnet: {{ pod_subnet | to_json }}
+  serviceSubnet: {{ service_subnet | to_json }}
+apiServer:
+  certSANs: {{ api_cert_sans | to_json }}

@@ -1,0 +1,98 @@
+---
+- name: Initialize exactly one new VM Control Plane
+  hosts: vm_control_planes
+  gather_facts: false
+  serial: 1
+  any_errors_fatal: true
+  become: true
+
+  tasks:
+    - name: Require one explicitly selected new Control Plane
+      ansible.builtin.assert:
+        that:
+          - ansible_limit is defined
+          - ansible_limit == inventory_hostname
+          - ansible_play_hosts_all | length == 1
+          - groups['vm_control_planes'] | length == 1
+          - inventory_hostname not in (groups['libvirt_hosts'] | default([]))
+          - vm_role | default('') == 'control-plane'
+          - kubernetes_node_name | default('') == inventory_hostname
+          - kubernetes_node_ip | default('') | length > 0
+          - pod_subnet | default('') | length > 0
+          - service_subnet | default('') | length > 0
+          - kubernetes_node_ip in (api_cert_sans | default([]))
+          - kubernetes_node_name in (api_cert_sans | default([]))
+        fail_msg: Explicitly select the single new VM Control Plane with complete cluster settings.
+      delegate_to: localhost
+      connection: local
+      become: false
+
+    - name: Inspect pre-existing cluster paths
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      loop:
+        - /etc/kubernetes/admin.conf
+        - /etc/kubernetes/kubelet.conf
+        - /etc/kubernetes/manifests
+        - /etc/kubernetes/pki
+        - /var/lib/etcd
+      register: existing_control_plane_state
+
+    - name: Refuse initialization over prior Kubernetes state
+      ansible.builtin.assert:
+        that:
+          - existing_control_plane_state.results | selectattr('stat.exists') | list | length == 0
+        fail_msg: Existing or partial Control Plane data requires manual recovery, not kubeadm init.
+
+    - name: Verify containerd is active
+      ansible.builtin.command:
+        argv: [systemctl, is-active, containerd]
+      register: init_containerd_state
+      changed_when: false
+      failed_when: init_containerd_state.stdout | trim != 'active'
+
+    - name: Verify the expected kubeadm version
+      ansible.builtin.command:
+        argv: [kubeadm, version, -o, short]
+      register: init_kubeadm_version
+      changed_when: false
+      failed_when: init_kubeadm_version.stdout | trim != ('v' ~ kubernetes_version)
+
+    - name: Create and remove a restricted initialization config
+      block:
+        - name: Allocate a temporary initialization file
+          ansible.builtin.tempfile:
+            state: file
+            path: /run
+            prefix: kubeadm-init-
+          register: init_config_file
+          no_log: true
+
+        - name: Render the initialization configuration
+          ansible.builtin.template:
+            src: init-config.yaml.j2
+            dest: "{{ init_config_file.path }}"
+            owner: root
+            group: root
+            mode: '0600'
+          no_log: true
+
+        - name: Initialize the new Kubernetes Control Plane
+          ansible.builtin.command:
+            argv: [kubeadm, init, --config, "{{ init_config_file.path }}"]
+          no_log: true
+      always:
+        - name: Remove temporary initialization configuration
+          ansible.builtin.file:
+            path: "{{ init_config_file.path }}"
+            state: absent
+          when: init_config_file.path is defined
+          no_log: true
+
+    - name: Wait for the new API listener
+      ansible.builtin.wait_for:
+        host: "{{ kubernetes_node_ip }}"
+        port: "{{ kubernetes_api_port }}"
+        delay: 3
+        timeout: 120
+      changed_when: false
