@@ -6,6 +6,9 @@ metadata:
     argocd.argoproj.io/sync-options: Prune=false
 spec:
   calicoNetwork:
+    # Declared so the field is owned by Argo CD. When ownership moved to Argo CD
+    # without it, BGP turned Enabled on a cluster that uses VXLAN only.
+    bgp: Disabled
     nodeAddressAutodetectionV4:
       firstFound: false
       cidrs:
