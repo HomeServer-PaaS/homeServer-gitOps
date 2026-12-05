@@ -14,7 +14,7 @@
 | 실행 위치 | Docker Engine과 Compose가 있는 Ansible Controller |
 | 대상 | 두 물리 libvirt 호스트와 별도 Control Plane VM 한 대·Worker VM들 |
 | 기본 구성 | Ubuntu 24.04 x86_64 · Kubernetes 1.37.0 · containerd 2.3.6 · runc 1.5.2 (예시 버전) |
-| VM 수명주기 | 같은 저장소의 `terraform/` (VM 정의는 이슈 #5에서 추가하며 현재는 비어 있음) |
+| VM 수명주기 | 같은 저장소의 `terraform/` (libvirt VM 정의. 인벤토리 출력은 `terraform output -raw ansible_inventory`) |
 | 운영 정보 | `inventory/production/`에 보관하며 Git·Docker 이미지에서 제외 |
 
 ## 🔄 실행 단계

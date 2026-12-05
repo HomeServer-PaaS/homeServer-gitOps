@@ -18,7 +18,6 @@ variable "vms" {
     role                 = string
     vcpu                 = number
     memory_mib           = number
-    disk_gib             = number
     ip                   = string
     target_control_plane = optional(string)
     generation           = optional(number, 1)
@@ -59,9 +58,8 @@ variable "ssh_public_key" {
 }
 
 variable "base_image_url" {
-  description = "Ubuntu 24.04 cloud image. Terraform downloads it and uploads it to each host pool."
+  description = "Ubuntu 24.04 cloud image, already resized to the VM disk size (qemu-img resize). Local file path or URL. Terraform uploads one full copy per VM; an upload cannot change the size."
   type        = string
-  default     = "https://cloud-images.ubuntu.com/noble/current/noble-server-cloudimg-amd64.img"
 }
 
 variable "wired_bridge" {
