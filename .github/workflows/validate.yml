@@ -17,9 +17,9 @@ jobs:
       - name: Validate inventory and all playbook syntax
         run: |
           docker run --rm -v "$PWD/ansible:/workspace:ro" -w /workspace homelab-ansible-check ansible-inventory -i inventory/example/hosts.yml --list > /dev/null
-          for playbook in playbooks/*.yml; do
+          for playbook in ansible/playbooks/*.yml; do
             docker run --rm -v "$PWD/ansible:/workspace:ro" -w /workspace homelab-ansible-check \
-              ansible-playbook -i inventory/example/hosts.yml --syntax-check "$playbook"
+              ansible-playbook -i inventory/example/hosts.yml --syntax-check "playbooks/$(basename "$playbook")"
           done
       - name: Confirm example inventory has no real deployment details
         run: |
