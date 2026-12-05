@@ -9,5 +9,7 @@ netplan_wired_file: /etc/netplan/99-wired-static.yaml
 bridge_existing_cluster: true
 bridge_cluster_node_name: hypervisor-a
 bridge_cluster_probe_namespace: default
+# Namespace of the calico-node DaemonSet (Tigera operator installs use calico-system).
+bridge_cluster_calico_namespace: calico-system
 bridge_cluster_probe_pod: existing-probe
 bridge_cluster_probe_target_url: http://service.example.invalid/health
