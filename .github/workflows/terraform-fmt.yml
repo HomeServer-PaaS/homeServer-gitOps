@@ -19,3 +19,17 @@ jobs:
             exit 0
           fi
           docker run --rm -v "$PWD/terraform:/workspace:ro" -w /workspace hashicorp/terraform:1.9.8 fmt -check -recursive -diff
+
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate when Terraform files exist
+        run: |
+          if [ -z "$(find terraform -name '*.tf' -print -quit)" ]; then
+            echo "No Terraform files yet. Nothing to validate."
+            exit 0
+          fi
+          # Syntax and schema only: no backend, no credentials, no host access.
+          docker run --rm -v "$PWD/terraform:/workspace" -w /workspace hashicorp/terraform:1.9.8 \
+            sh -c 'terraform init -backend=false -input=false && terraform validate'
