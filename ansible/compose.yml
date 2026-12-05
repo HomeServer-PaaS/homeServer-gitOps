@@ -21,7 +21,14 @@ services:
         source: ${HOME:?HOME must be set}/.ssh/known_hosts
         target: /tmp/ssh/known_hosts
         read_only: true
+      # VM host keys are recorded here (first UserKnownHostsFile entry, see ansible.cfg).
+      - type: volume
+        source: vm_known_hosts
+        target: /tmp/ssh/vm
       - type: bind
         source: ${SSH_AUTH_SOCK:?Start ssh-agent and load the SSH key first}
         target: /ssh-agent
         read_only: true
+
+volumes:
+  vm_known_hosts:
