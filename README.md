@@ -31,6 +31,21 @@ Argo CD로 자기소개 웹 앱, Traefik Ingress Controller, Cloudflare Tunnel C
 
 각 VM은 NIC 두 개를 가집니다. `eth0`은 호스트의 유선 브리지(`br-wired`)에 붙어 노드 주소가 되고, `eth1`은 libvirt NAT 네트워크로 기본 경로를 담당합니다. 두 PC의 브리지는 같은 유선 LAN에 있어 Calico VXLAN이 노드 간 Pod 통신을 잇습니다.
 
+## 🛠️ VM 노드 반자동 생성
+
+![Terraform이 VM을 만들고, 출력한 YAML 인벤토리로 Ansible이 노드를 구성한 뒤 Argo CD가 클러스터 내용을 관리하는 반자동 흐름](docs/images/03-vm-automation.png)
+
+VM 노드는 Terraform(HCL), Ansible Playbook, YAML 선언을 조합해 만듭니다. 각 도구는 맡은 계층만 처리하고, 단계 사이의 확인은 사람이 합니다.
+
+| 단계 | 도구 | 하는 일 | 사람이 하는 일 |
+|---|---|---|---|
+| ① VM 생성 | Terraform (`terraform/`) | `vms` 맵을 읽어 libvirt 풀·디스크·VM을 만들고, cloud-init(YAML)로 hostname·SSH 공개키·고정 주소를 넣음 | `terraform plan`을 읽고 `apply` 승인 |
+| ② 인벤토리 출력 | Terraform → Ansible | `terraform output -raw ansible_inventory`가 비밀 없는 `vms.yml`을 만듦 | 결과를 `inventory/production/`(Git 제외)에 저장 |
+| ③ 노드 구성 | Ansible (`ansible/`) | `preflight` → `prepare-node` → `init-control-plane`/`join-worker` → `verify-node` | `--limit`으로 VM 한 대씩 지정하고 결과 확인 |
+| ④ 클러스터 내용 | Argo CD (`argocd/`, `apps/`, `infrastructure/`) | Application YAML을 등록하면 `main`의 YAML을 자동 동기화 | Calico 수동 설치(init 후, Worker 가입 전), Application 등록, Tunnel 토큰 Secret |
+
+자동화는 단계 안에서만 돕니다. 물리 호스트 브리지, plan 검토, CNI 설치, 백업, VM·Node 제거는 자동화하지 않았고, 실패한 VM을 자동으로 reset하거나 다시 가입시키지도 않습니다. Terraform과 Ansible은 Argo CD 추적 밖이며, 실행 방법과 안전장치는 [terraform/README.md](terraform/README.md)와 [ansible/README.md](ansible/README.md)에 있습니다.
+
 ## 🔄 동기화 구조
 
 ![homeServer-gitOps의 main 브랜치를 읽은 Argo CD가 4개 Application을 클러스터에 적용하는 구조](docs/images/02-gitops-sync.png)
