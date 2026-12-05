@@ -2,7 +2,7 @@
 
 Argo CD로 자기소개 웹 앱, Traefik Ingress Controller, Cloudflare Tunnel Connector와 Calico 네트워크 설정을 관리하는 Kubernetes GitOps 저장소입니다. 홈서버의 VM 노드를 만드는 Terraform·Ansible 코드도 함께 두며, 최초 연결과 서비스 상태 확인 절차를 정리합니다.
 
-클러스터는 두 물리 호스트의 libvirt VM 4대(Control Plane 1대, Worker 3대)로 구성됩니다. 물리 호스트를 노드로 쓰던 이전 클러스터는 VM 클러스터로 대체해 철거했고(이슈 #23), 아래 내용은 모두 VM 클러스터 기준입니다.
+클러스터는 물리 PC 두 대(`home-server`, `home-server2`)에 libvirt VM을 두 대씩 올린 4대(Control Plane 1대, Worker 3대)로 구성됩니다. 물리 호스트를 노드로 쓰던 이전 클러스터는 VM 클러스터로 대체해 철거했고(이슈 #23), 아래 내용은 모두 VM 클러스터 기준입니다.
 
 > ⚠️ **운영 전에 확인하세요**
 >
@@ -18,6 +18,18 @@ Argo CD로 자기소개 웹 앱, Traefik Ingress Controller, Cloudflare Tunnel C
 | 관리 대상 | Argo CD Application 4개 (`self-introduction`, `traefik`, `cloudflared`, `calico-network`) |
 | 고정 버전 | Argo CD `v3.6.1` · Traefik Helm chart `42.3.1` · cloudflared `2026.10.7` (2 replica) |
 | 관리하지 않는 것 | Cloudflare Dashboard의 Tunnel·Published Application 설정, Tunnel 토큰 Secret |
+
+## 🧱 클러스터 구성
+
+![물리 PC 두 대와 각 PC의 VM 두 대, 유선 LAN으로 연결된 Kubernetes 클러스터 토폴로지](docs/images/00-cluster-topology.png)
+
+| 물리 PC | VM | 역할 |
+|---|---|---|
+| `home-server` | `wk-01`, `wk-02` | Worker |
+| `home-server2` | `cp-01` | Control Plane (etcd, API 서버) |
+| `home-server2` | `wk-03` | Worker |
+
+각 VM은 NIC 두 개를 가집니다. `eth0`은 호스트의 유선 브리지(`br-wired`)에 붙어 노드 주소가 되고, `eth1`은 libvirt NAT 네트워크로 기본 경로를 담당합니다. 두 PC의 브리지는 같은 유선 LAN에 있어 Calico VXLAN이 노드 간 Pod 통신을 잇습니다.
 
 ## 🔄 동기화 구조
 
@@ -80,7 +92,7 @@ kubectl get svc -n traefik
 
 ### 4. 홈서버의 실제 Traefik 주소 확인
 
-`kubectl`이 설정된 터미널에서 확인합니다. `kubectl`은 Control Plane VM에 있고, 운영자는 kubeconfig를 둔 호스트나 PC에서 접근합니다. VM은 호스트를 거쳐서만 닿습니다.
+`kubectl`이 설정된 터미널에서 확인합니다. `kubectl`과 kubeconfig는 `home-server2`(PC 2)에 있고, 운영자는 SSH로 접속해 실행합니다. 운영자 PC에서는 클러스터에 직접 닿지 않습니다.
 
 ```bash
 kubectl get nodes
