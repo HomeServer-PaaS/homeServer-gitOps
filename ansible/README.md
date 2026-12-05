@@ -44,7 +44,7 @@
 
 ## ✅ 시작 전 준비
 
-- Controller의 Docker Engine/Compose, SSH agent, SSH 별칭, `known_hosts`를 준비합니다. 이미지에는 개인키를 넣지 않습니다. VM의 SSH 키는 최초 신뢰 후 변경을 거부하도록 VM 별칭에만 `accept-new`를 쓰며, 물리 호스트는 기존 호스트 키 검사를 유지합니다.
+- Controller의 Docker Engine/Compose, SSH agent, SSH 별칭, `known_hosts`를 준비합니다. 이미지에는 개인키를 넣지 않습니다. VM의 SSH 키는 최초 신뢰 후 변경을 거부하도록 VM 별칭에만 `accept-new`를 쓰며, 물리 호스트는 기존 호스트 키 검사를 유지합니다. 호스트의 `~/.ssh/known_hosts`는 읽기 전용으로 마운트되므로, 새로 신뢰한 VM 키는 Docker 볼륨 `vm_known_hosts`(컨테이너의 `/tmp/ssh/vm/known_hosts`)에 저장됩니다.
 - 물리 호스트의 Netplan 원본과 NIC/주소, 별도의 관리 SSH 연결, 유선 상대, 기존 클러스터의 실제 Pod→서비스 통신 검사 대상을 확인합니다. 롤백 타이머를 취소하기 전에 별도 접속 세션에서도 정상 동작을 확인하세요.
 - 호스트 준비 변수: 물리 호스트의 `host_vars`에 `bridge_existing_cluster`(bool)를 반드시 명시합니다. 호스트에 `/etc/kubernetes/admin.conf` 또는 `kubelet.conf`가 있으면 `true`여야 하고, `true`이면 `kubectl wait`·`calico-node` rollout·Pod `curl` 검증이 실행됩니다. Calico를 Tigera Operator로 설치한 클러스터는 `bridge_cluster_calico_namespace: calico-system`을 사용합니다(기본값, 예시 `hypervisor-a.yml` 참고).
 - 물리 호스트의 IP forwarding 영속화와 libvirt `default` NAT·UFW 공존 여부는 **별도 수동 준비 단계**에서 확인합니다. 브리지 Playbook이 NAT 또는 forwarding을 조용히 설정하지 않습니다.
@@ -62,7 +62,7 @@ mkdir -p inventory/production
 # 예시 파일은 운영 인벤토리를 작성할 때의 형식 참고용이며 그대로 실행하지 않습니다.
 ```
 
-운영 Inventory, 자격증명, 실제 호스트 식별자, 인증서, kubeconfig, 토큰은 Git에 올리지 않습니다. SSH 컨테이너 설정은 `compose.yml`/`ansible.cfg`를 참고하세요. VM의 host key가 재생성되어 변경된 경우 기존 키를 검토한 뒤 수동으로 갱신합니다.
+운영 Inventory, 자격증명, 실제 호스트 식별자, 인증서, kubeconfig, 토큰은 Git에 올리지 않습니다. SSH 컨테이너 설정은 `compose.yml`/`ansible.cfg`를 참고하세요. VM의 host key가 재생성되어 변경된 경우 기존 키를 검토한 뒤 해당 항목을 볼륨에서 지워 갱신합니다 (`docker compose run --rm ansible ssh-keygen -f /tmp/ssh/vm/known_hosts -R <VM 별칭 또는 주소>`).
 
 ## 🚀 실행 방법
 
