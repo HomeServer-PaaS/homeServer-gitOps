@@ -51,6 +51,12 @@
     state: present
     update_cache: true
 
+- name: Install the exact kubectl patch version on the Control Plane only
+  ansible.builtin.apt:
+    name: "kubectl={{ kubernetes_package_version }}"
+    state: present
+  when: vm_role == 'control-plane'
+
 - name: Confirm the installed kubelet patch matches the Control Plane
   ansible.builtin.command:
     argv: [kubelet, --version]
@@ -65,6 +71,22 @@
       Installed kubelet version does not match the Control Plane version
       {{ kubernetes_version }}. Do not join until the version is aligned.
 
+- name: Confirm the installed kubectl patch matches the Control Plane
+  ansible.builtin.command:
+    argv: [kubectl, version, --client, --output=yaml]
+  register: installed_kubectl_version
+  changed_when: false
+  when: vm_role == 'control-plane'
+
+- name: Stop if the selected kubectl patch differs from the Control Plane
+  ansible.builtin.assert:
+    that:
+      - "('v' ~ kubernetes_version) in installed_kubectl_version.stdout"
+    fail_msg: >-
+      Installed kubectl version does not match the Control Plane version
+      {{ kubernetes_version }}.
+  when: vm_role == 'control-plane'
+
 - name: Hold kubeadm and kubelet until an intentional cluster upgrade
   ansible.builtin.dpkg_selections:
     name: "{{ item }}"
@@ -72,6 +94,12 @@
   loop:
     - kubeadm
     - kubelet
+
+- name: Hold kubectl until an intentional cluster upgrade
+  ansible.builtin.dpkg_selections:
+    name: kubectl
+    selection: hold
+  when: vm_role == 'control-plane'
 
 - name: Configure the kubelet to advertise the selected Node IP
   ansible.builtin.template:
