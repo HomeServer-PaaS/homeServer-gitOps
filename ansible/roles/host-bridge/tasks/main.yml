@@ -1,0 +1,297 @@
+---
+- name: Validate explicit host-specific bridge configuration
+  ansible.builtin.assert:
+    that:
+      - wired_nic is defined
+      - wired_nic is match('^[a-zA-Z0-9_.-]+$')
+      - bridge_name is defined
+      - bridge_name is match('^[a-zA-Z0-9_.-]+$')
+      - wired_nic != bridge_name
+      - wired_address is defined
+      - wired_address is match('^[0-9.]+/[0-9]+$')
+      - bridge_wired_subnet is defined
+      - bridge_wired_subnet is match('^[0-9.]+/[0-9]+$')
+      - bridge_peer_address is defined
+      - bridge_peer_address is match('^[0-9.]+$')
+      - netplan_wired_file is defined
+      - netplan_wired_file is match('^/etc/netplan/[a-zA-Z0-9_.-]+\.ya?ml$')
+      - bridge_existing_cluster is defined
+      - bridge_existing_cluster | type_debug == 'bool'
+      - bridge_rollback_seconds | default(180) | int >= 120
+      - bridge_rollback_seconds | default(180) | int <= 600
+      - bridge_existing_cluster == false or (bridge_cluster_node_name is defined and bridge_cluster_probe_namespace is defined and bridge_cluster_probe_pod is defined and bridge_cluster_probe_target_url is defined)
+    fail_msg: Define host-specific wired NIC, IP, peer, Netplan file and physical-cluster probe settings before any migration.
+
+- name: Detect an existing physical Kubernetes control plane
+  ansible.builtin.stat:
+    path: /etc/kubernetes/admin.conf
+  register: bridge_existing_admin_conf
+
+- name: Detect an existing physical Kubernetes worker
+  ansible.builtin.stat:
+    path: /etc/kubernetes/kubelet.conf
+  register: bridge_existing_kubelet_conf
+
+- name: Never skip physical-cluster checks for an existing node
+  ansible.builtin.assert:
+    that:
+      - not bridge_existing_admin_conf.stat.exists and not bridge_existing_kubelet_conf.stat.exists or bridge_existing_cluster | bool
+    fail_msg: The physical host has Kubernetes cluster state; enable physical-cluster probes before migrating its NIC.
+
+- name: Read remote SSH management endpoint
+  ansible.builtin.command: /usr/bin/printenv SSH_CONNECTION
+  become: false
+  register: bridge_ssh_connection
+  changed_when: false
+
+- name: Reject a management SSH session using the wired address
+  ansible.builtin.assert:
+    that:
+      - bridge_ssh_connection.stdout.split() | length == 4
+      - bridge_ssh_connection.stdout.split()[2] != wired_address.split('/')[0]
+    fail_msg: Management SSH must use a different endpoint from the migrating wired address.
+
+- name: Check physical-host IPv4 forwarding prerequisite
+  ansible.builtin.command: sysctl -n net.ipv4.ip_forward
+  register: bridge_ipv4_forwarding
+  changed_when: false
+
+- name: Require host forwarding to be enabled during separate host preparation
+  ansible.builtin.assert:
+    that:
+      - bridge_ipv4_forwarding.stdout == '1'
+    fail_msg: Persist net.ipv4.ip_forward=1 during reviewed host preparation and verify libvirt NAT before guest provisioning.
+
+- name: Discover Netplan YAML files
+  ansible.builtin.find:
+    paths: /etc/netplan
+    file_type: file
+    patterns:
+      - '*.yaml'
+      - '*.yml'
+  register: bridge_netplan_files
+
+- name: Locate wired NIC definitions in Netplan
+  ansible.builtin.command:
+    argv:
+      - grep
+      - -l
+      - -E
+      - '^[[:space:]]*{{ wired_nic }}:'
+      - '{{ item.path }}'
+  loop: '{{ bridge_netplan_files.files }}'
+  loop_control:
+    label: '{{ item.path }}'
+  register: bridge_nic_definitions
+  changed_when: false
+  failed_when: bridge_nic_definitions.rc not in [0, 1]
+
+- name: Require the configured Netplan file to uniquely define the wired NIC
+  ansible.builtin.assert:
+    that:
+      - bridge_nic_definitions.results | selectattr('rc', 'equalto', 0) | map(attribute='item.path') | list == [netplan_wired_file]
+    fail_msg: The NIC must be defined only in the selected Netplan file; resolve overlapping files manually.
+
+- name: Inspect the full wired Netplan file before replacing it
+  ansible.builtin.slurp:
+    src: '{{ netplan_wired_file }}'
+  register: bridge_netplan_file
+
+- name: Parse the existing wired Netplan configuration
+  ansible.builtin.set_fact:
+    bridge_netplan_config: '{{ bridge_netplan_file.content | b64decode | from_yaml }}'
+
+- name: Read physical NIC IPv4 addresses
+  ansible.builtin.command:
+    argv: [ip, -o, -4, addr, show, dev, '{{ wired_nic }}']
+  register: bridge_nic_addr
+  changed_when: false
+
+- name: Read bridge IPv4 addresses if the bridge exists
+  ansible.builtin.command:
+    argv: [ip, -o, -4, addr, show, dev, '{{ bridge_name }}']
+  register: bridge_current_addr
+  changed_when: false
+  failed_when: bridge_current_addr.rc not in [0, 1]
+
+- name: Read physical NIC bridge membership
+  ansible.builtin.command:
+    argv: [ip, -o, link, show, dev, '{{ wired_nic }}']
+  register: bridge_nic_link
+  changed_when: false
+
+- name: Detect an already configured bridge
+  ansible.builtin.set_fact:
+    bridge_already_configured: >-
+      {{ bridge_current_addr.rc == 0 and wired_address in bridge_current_addr.stdout.split()
+         and bridge_nic_addr.stdout | trim == '' and
+         ('master ' ~ bridge_name) in bridge_nic_link.stdout }}
+
+- name: Reject an unexpected NIC or bridge address before changing networking
+  ansible.builtin.assert:
+    that:
+      - bridge_already_configured | bool or (wired_address in bridge_nic_addr.stdout.split() and bridge_nic_addr.stdout_lines | length == 1 and bridge_current_addr.rc == 1)
+      - not bridge_already_configured | bool or bridge_current_addr.stdout_lines | length == 1
+    fail_msg: The wired address must currently be on the NIC, or the full target bridge must already exist.
+
+- name: Refuse to discard unrelated network configuration
+  ansible.builtin.assert:
+    that:
+      - bridge_netplan_config.network is defined
+      - bridge_netplan_config.keys() | list == ['network']
+      - bridge_netplan_config.network.version == 2
+      - bridge_netplan_config.network.keys() | difference(['version', 'ethernets', 'renderer']) | length == 0
+      - bridge_netplan_config.network.ethernets.keys() | list == [wired_nic]
+      - bridge_netplan_config.network.ethernets[wired_nic].keys() | difference(['addresses', 'dhcp4', 'dhcp6']) | length == 0
+      - bridge_netplan_config.network.ethernets[wired_nic].addresses == [wired_address]
+      - bridge_netplan_config.network.ethernets[wired_nic].dhcp4 == false
+      - not bridge_netplan_config.network.ethernets[wired_nic].dhcp6 | default(false) | bool
+    fail_msg: The selected file includes other settings; migrate it manually rather than dropping them.
+  when: not bridge_already_configured | bool
+
+- name: Check the existing physical cluster before any change
+  ansible.builtin.include_tasks: verify.yml
+  vars:
+    bridge_verify_phase: before
+
+- name: Migrate the physical wired interface with automatic rollback
+  when: not bridge_already_configured | bool
+  block:
+    - name: Determine whether the host firewall is active
+      ansible.builtin.command:
+        argv: [ufw, status]
+      register: bridge_ufw_status
+      changed_when: false
+
+    - name: Read existing firewall route rules
+      ansible.builtin.command:
+        argv: [ufw, show, added]
+      register: bridge_ufw_added
+      changed_when: false
+      when: "'Status: active' in bridge_ufw_status.stdout"
+
+    - name: Determine whether a new firewall route rule is required
+      ansible.builtin.set_fact:
+        bridge_ufw_new_rule: >-
+          {{ 'Status: active' in bridge_ufw_status.stdout and
+             ('ufw route allow in on ' ~ bridge_name ~ ' out on ' ~ bridge_name ~
+              ' from ' ~ bridge_wired_subnet ~ ' to ' ~ bridge_wired_subnet)
+              not in bridge_ufw_added.stdout | default('') }}
+
+    - name: Check that no prior migration rollback timer is pending
+      ansible.builtin.command:
+        argv: [systemctl, is-active, home-server-ansible-bridge-rollback.timer]
+      register: bridge_old_timer
+      changed_when: false
+      failed_when: bridge_old_timer.rc not in [0, 3, 4]
+
+    - name: Check that no prior rollback service is running
+      ansible.builtin.command:
+        argv: [systemctl, is-active, home-server-ansible-bridge-rollback.service]
+      register: bridge_old_service
+      changed_when: false
+      failed_when: bridge_old_service.rc not in [0, 3, 4]
+
+    - name: Refuse to overwrite a pending or running rollback
+      ansible.builtin.assert:
+        that:
+          - bridge_old_timer.rc != 0
+          - bridge_old_service.rc != 0
+        fail_msg: Resolve the pending or running rollback before a new bridge migration.
+
+    - name: Create private rollback directory
+      ansible.builtin.file:
+        path: /var/lib/home-server-ansible/bridge-rollback
+        state: directory
+        owner: root
+        group: root
+        mode: '0700'
+
+    - name: Back up the original wired Netplan file
+      ansible.builtin.copy:
+        src: '{{ netplan_wired_file }}'
+        dest: /var/lib/home-server-ansible/bridge-rollback/original.yaml
+        remote_src: true
+        owner: root
+        group: root
+        mode: '0600'
+
+    - name: Install timed rollback script
+      ansible.builtin.template:
+        src: rollback.sh.j2
+        dest: /var/lib/home-server-ansible/bridge-rollback/rollback.sh
+        owner: root
+        group: root
+        mode: '0700'
+
+    - name: Arm automatic rollback before any network change
+      ansible.builtin.command:
+        argv:
+          - systemd-run
+          - --unit=home-server-ansible-bridge-rollback
+          - '--on-active={{ bridge_rollback_seconds | default(180) }}s'
+          - /var/lib/home-server-ansible/bridge-rollback/rollback.sh
+      changed_when: true
+
+    - name: Replace the wired Netplan definition with a bridge
+      ansible.builtin.template:
+        src: bridge-netplan.yaml.j2
+        dest: '{{ netplan_wired_file }}'
+        owner: root
+        group: root
+        mode: '0600'
+
+    - name: Validate the complete Netplan configuration
+      ansible.builtin.command: netplan generate
+      changed_when: false
+
+    - name: Apply the wired bridge
+      ansible.builtin.command: netplan apply
+      changed_when: true
+
+    - name: Add wired bridge forwarding rule when UFW is active
+      ansible.builtin.command:
+        argv:
+          - ufw
+          - route
+          - allow
+          - in
+          - 'on'
+          - '{{ bridge_name }}'
+          - out
+          - 'on'
+          - '{{ bridge_name }}'
+          - from
+          - '{{ bridge_wired_subnet }}'
+          - to
+          - '{{ bridge_wired_subnet }}'
+      when: bridge_ufw_new_rule | bool
+      changed_when: true
+
+    - name: Verify wired bridge and physical-cluster traffic before accepting the change
+      ansible.builtin.include_tasks: verify.yml
+      vars:
+        bridge_verify_phase: after
+
+    - name: Confirm the rollback timer has not already fired
+      ansible.builtin.command:
+        argv: [systemctl, is-active, home-server-ansible-bridge-rollback.timer]
+      register: bridge_timer_active
+      changed_when: false
+      failed_when: bridge_timer_active.rc != 0
+
+    - name: Stop automatic rollback only after verification
+      ansible.builtin.command:
+        argv: [systemctl, stop, home-server-ansible-bridge-rollback.timer]
+      changed_when: true
+
+  rescue:
+    - name: Keep rollback armed after migration failure
+      ansible.builtin.fail:
+        msg: Bridge migration or verification failed. Do not cancel the timed rollback; check its result from an independent management session.
+
+- name: Verify an existing bridge without changing it
+  ansible.builtin.include_tasks: verify.yml
+  vars:
+    bridge_verify_phase: existing
+  when: bridge_already_configured | bool

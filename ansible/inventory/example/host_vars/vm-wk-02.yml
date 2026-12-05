@@ -1,0 +1,8 @@
+---
+ansible_host: 192.0.2.103
+ansible_user: ubuntu
+ansible_ssh_common_args: -o ProxyJump=hypervisor-a.example.invalid -o StrictHostKeyChecking=accept-new
+vm_role: worker
+kubernetes_node_name: vm-wk-02
+kubernetes_node_ip: 192.0.2.103
+target_control_plane: vm-cp-01
