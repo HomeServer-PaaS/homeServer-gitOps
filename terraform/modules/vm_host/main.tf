@@ -116,6 +116,12 @@ resource "libvirt_domain" "this" {
     acpi = true
   }
 
+  # The default virtual CPU (qemu64) lacks x86-64-v2, which current container
+  # images such as the Tigera operator require.
+  cpu = {
+    mode = "host-passthrough"
+  }
+
   devices = {
     disks = [
       {
