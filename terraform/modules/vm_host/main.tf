@@ -12,6 +12,12 @@ resource "libvirt_pool" "this" {
 
   target = {
     path = var.pool_path
+
+    permissions = {
+      mode  = "0755"
+      owner = tostring(var.qemu_uid)
+      group = tostring(var.qemu_gid)
+    }
   }
 
   create = {
@@ -21,42 +27,31 @@ resource "libvirt_pool" "this" {
   }
 }
 
-# Downloaded by Terraform and uploaded to the host pool.
-resource "libvirt_volume" "base" {
-  name = "ubuntu-24.04-base.qcow2"
+# Each VM gets its own full copy of the prepared cloud image (no backing store).
+# This keeps one disk per VM independent of a shared base volume.
+# The image is resized beforehand, because an upload cannot change the size.
+# The domain refers to the disks by file path (see libvirt_domain below).
+resource "libvirt_volume" "disk" {
+  for_each = var.vms
+
+  name = "${each.key}.qcow2"
   pool = libvirt_pool.this.name
 
   target = {
     format = {
       type = "qcow2"
     }
+
+    permissions = {
+      mode  = "0640"
+      owner = tostring(var.qemu_uid)
+      group = tostring(var.qemu_gid)
+    }
   }
 
   create = {
     content = {
       url = var.base_image_url
-    }
-  }
-}
-
-resource "libvirt_volume" "disk" {
-  for_each = var.vms
-
-  name          = "${each.key}.qcow2"
-  pool          = libvirt_pool.this.name
-  capacity      = each.value.disk_gib
-  capacity_unit = "GiB"
-
-  backing_store = {
-    path = libvirt_volume.base.path
-    format = {
-      type = "qcow2"
-    }
-  }
-
-  target = {
-    format = {
-      type = "qcow2"
     }
   }
 }
@@ -81,6 +76,14 @@ resource "libvirt_volume" "cidata" {
   name = "${each.key}-cidata.iso"
   pool = libvirt_pool.this.name
 
+  target = {
+    permissions = {
+      mode  = "0640"
+      owner = tostring(var.qemu_uid)
+      group = tostring(var.qemu_gid)
+    }
+  }
+
   create = {
     content = {
       url = libvirt_cloudinit_disk.this[each.key].path
@@ -88,6 +91,9 @@ resource "libvirt_volume" "cidata" {
   }
 }
 
+# Disks use `source.file` on purpose. With `source.volume`, libvirt's AppArmor
+# helper wrote no rules for the disk files on Ubuntu 24.04 hosts and QEMU failed
+# with "Permission denied".
 resource "libvirt_domain" "this" {
   for_each = var.vms
 
@@ -106,6 +112,10 @@ resource "libvirt_domain" "this" {
     firmware     = "efi"
   }
 
+  features = {
+    acpi = true
+  }
+
   devices = {
     disks = [
       {
@@ -113,9 +123,8 @@ resource "libvirt_domain" "this" {
           type = "qcow2"
         }
         source = {
-          volume = {
-            pool   = libvirt_pool.this.name
-            volume = libvirt_volume.disk[each.key].name
+          file = {
+            file = libvirt_volume.disk[each.key].path
           }
         }
         target = {
@@ -129,9 +138,8 @@ resource "libvirt_domain" "this" {
           type = "raw"
         }
         source = {
-          volume = {
-            pool   = libvirt_pool.this.name
-            volume = libvirt_volume.cidata[each.key].name
+          file = {
+            file = libvirt_volume.cidata[each.key].path
           }
         }
         target = {
