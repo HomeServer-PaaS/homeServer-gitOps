@@ -1,0 +1,17 @@
+# Copy to terraform.tfvars (git-ignored) and fill in real values.
+# The addresses below are documentation addresses, not the real ones.
+
+hosts = {
+  "home-server"  = { ssh_alias = "home-server", pool_path = "/data/libvirt/homelab" }
+  "home-server2" = { ssh_alias = "home-server2", pool_path = "/var/lib/libvirt/homelab" }
+}
+
+ssh_public_key = "ssh-ed25519 AAAA...replace-with-your-public-key"
+
+vms = {
+  cp-01 = { host = "home-server2", role = "control-plane", vcpu = 2, memory_mib = 4096, disk_gib = 30, ip = "192.0.2.101" }
+  wk-01 = { host = "home-server", role = "worker", vcpu = 2, memory_mib = 4096, disk_gib = 30, ip = "192.0.2.102", target_control_plane = "cp-01" }
+  wk-02 = { host = "home-server", role = "worker", vcpu = 2, memory_mib = 4096, disk_gib = 30, ip = "192.0.2.103", target_control_plane = "cp-01" }
+  # Planned memory; confirm the host's usable memory before applying this VM.
+  wk-03 = { host = "home-server2", role = "worker", vcpu = 2, memory_mib = 8192, disk_gib = 30, ip = "192.0.2.104", target_control_plane = "cp-01" }
+}

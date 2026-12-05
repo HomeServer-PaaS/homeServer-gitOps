@@ -1,0 +1,13 @@
+version: 2
+ethernets:
+  wired:
+    match:
+      macaddress: "${wired_mac}"
+    set-name: eth0
+    addresses:
+      - ${ip}/${prefix_length}
+  nat:
+    match:
+      macaddress: "${nat_mac}"
+    set-name: eth1
+    dhcp4: true
