@@ -13,5 +13,5 @@ vms = {
   wk-01 = { host = "home-server", role = "worker", vcpu = 2, memory_mib = 4096, disk_gib = 30, ip = "192.0.2.102", target_control_plane = "cp-01" }
   wk-02 = { host = "home-server", role = "worker", vcpu = 2, memory_mib = 4096, disk_gib = 30, ip = "192.0.2.103", target_control_plane = "cp-01" }
   # Planned memory; confirm the host's usable memory before applying this VM.
-  wk-03 = { host = "home-server2", role = "worker", vcpu = 2, memory_mib = 8192, disk_gib = 30, ip = "192.0.2.104", target_control_plane = "cp-01" }
+  wk-03 = { host = "home-server2", role = "worker", vcpu = 2, memory_mib = 6144, disk_gib = 30, ip = "192.0.2.104", target_control_plane = "cp-01" }
 }
