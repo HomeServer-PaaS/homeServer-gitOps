@@ -49,6 +49,14 @@
       changed_when: false
       when: inventory_hostname in groups.get('vm_workers', [])
 
+    # A Node registers before it is Ready, so a run right after join-worker
+    # would fail the Ready assertion below. Wait for it instead of failing.
+    - name: Wait for the Node to become Ready
+      ansible.builtin.command:
+        argv: [kubectl, --kubeconfig, /etc/kubernetes/admin.conf, wait, --for=condition=Ready, "node/{{ kubernetes_node_name }}", --timeout=180s]
+      delegate_to: "{{ verify_control_plane }}"
+      changed_when: false
+
     - name: Read the Node object from the selected VM Control Plane
       ansible.builtin.command:
         argv: [kubectl, --kubeconfig, /etc/kubernetes/admin.conf, get, node, "{{ kubernetes_node_name }}", --output=json]
