@@ -58,7 +58,6 @@
         - /etc/kubernetes/kubelet.conf
         - /etc/kubernetes/bootstrap-kubelet.conf
         - /etc/kubernetes/admin.conf
-        - /etc/kubernetes/manifests
         - /var/lib/etcd
       register: worker_cluster_state
 
@@ -84,7 +83,7 @@
       changed_when: false
       failed_when: >-
         containerd_plugins.rc != 0 or
-        not (containerd_plugins.stdout | regex_search('(?m)^io\.containerd\.cri\.v1\s+runtime\s+.*\bok\s*$'))
+        not (containerd_plugins.stdout | regex_search('(?m)^io\.containerd\.cri\.v1\s+runtime\s+.*\sok\s*$'))
 
     - name: Read the selected VM Control Plane Kubernetes version
       ansible.builtin.command:
