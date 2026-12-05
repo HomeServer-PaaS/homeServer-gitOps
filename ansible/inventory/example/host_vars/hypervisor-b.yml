@@ -1,0 +1,9 @@
+---
+ansible_host: hypervisor-b.example.invalid
+wired_nic: eno-example-b
+bridge_name: br-wired
+wired_address: 198.51.100.2/24
+bridge_wired_subnet: 198.51.100.0/24
+bridge_peer_address: 198.51.100.1
+netplan_wired_file: /etc/netplan/99-wired-static.yaml
+bridge_existing_cluster: false

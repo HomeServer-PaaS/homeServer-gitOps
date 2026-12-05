@@ -1,0 +1,21 @@
+name: Validate Terraform
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  fmt:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check formatting when Terraform files exist
+        run: |
+          if [ -z "$(find terraform -name '*.tf' -print -quit)" ]; then
+            echo "No Terraform files yet. Nothing to check."
+            exit 0
+          fi
+          docker run --rm -v "$PWD/terraform:/workspace:ro" -w /workspace hashicorp/terraform:1.9.8 fmt -check -recursive -diff

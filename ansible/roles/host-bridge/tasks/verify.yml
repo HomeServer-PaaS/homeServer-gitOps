@@ -1,0 +1,143 @@
+---
+- name: Confirm management SSH still works from the controller
+  ansible.builtin.wait_for_connection:
+    timeout: 15
+    connect_timeout: 5
+
+- name: Read the physical bridge state
+  ansible.builtin.command:
+    argv: [ip, -o, link, show, dev, '{{ bridge_name }}']
+  register: bridge_verified_link
+  changed_when: false
+  when: bridge_verify_phase != 'before'
+
+- name: Read the physical NIC bridge attachment
+  ansible.builtin.command:
+    argv: [ip, -o, link, show, dev, '{{ wired_nic }}']
+  register: bridge_verified_nic_link
+  changed_when: false
+  when: bridge_verify_phase != 'before'
+
+- name: Read the bridge IPv4 address
+  ansible.builtin.command:
+    argv: [ip, -o, -4, addr, show, dev, '{{ bridge_name }}']
+  register: bridge_verified_addr
+  changed_when: false
+  when: bridge_verify_phase != 'before'
+
+- name: Verify the physical NIC no longer owns an IPv4 address
+  ansible.builtin.command:
+    argv: [ip, -o, -4, addr, show, dev, '{{ wired_nic }}']
+  register: bridge_verified_nic_addr
+  changed_when: false
+  when: bridge_verify_phase != 'before'
+
+- name: Verify bridge state, port and wired address
+  ansible.builtin.assert:
+    that:
+      - "'UP' in bridge_verified_link.stdout"
+      - "('master ' ~ bridge_name) in bridge_verified_nic_link.stdout"
+      - wired_address in bridge_verified_addr.stdout.split()
+      - bridge_verified_nic_addr.stdout | trim == ''
+    fail_msg: Bridge, NIC membership or address did not converge; rollback must remain armed.
+  when: bridge_verify_phase != 'before'
+
+- name: Check firewall status after bridge migration
+  ansible.builtin.command:
+    argv: [ufw, status]
+  register: bridge_verified_ufw_status
+  changed_when: false
+  when: bridge_verify_phase != 'before'
+
+- name: Check active firewall bridge forwarding rule
+  ansible.builtin.command:
+    argv: [ufw, show, added]
+  register: bridge_verified_ufw_rules
+  changed_when: false
+  when:
+    - bridge_verify_phase != 'before'
+    - "'Status: active' in bridge_verified_ufw_status.stdout"
+
+- name: Require bridge forwarding on firewalled physical hosts
+  ansible.builtin.assert:
+    that:
+      - "('ufw route allow in on ' ~ bridge_name ~ ' out on ' ~ bridge_name ~ ' from ' ~ bridge_wired_subnet ~ ' to ' ~ bridge_wired_subnet) in bridge_verified_ufw_rules.stdout"
+    fail_msg: Active UFW has no matching routed bridge rule; rollback must remain armed.
+  when:
+    - bridge_verify_phase != 'before'
+    - "'Status: active' in bridge_verified_ufw_status.stdout"
+
+- name: Verify the wired peer responds over the selected wired interface
+  ansible.builtin.command:
+    argv: [ping, -I, '{{ bridge_name if bridge_verify_phase != "before" else wired_nic }}', -c, '2', -W, '2', '{{ bridge_peer_address }}']
+  changed_when: false
+
+- name: Check physical-cluster probe inputs
+  ansible.builtin.assert:
+    that:
+      - bridge_cluster_node_name is match('^[a-zA-Z0-9.-]+$')
+      - bridge_cluster_probe_namespace is match('^[a-zA-Z0-9-]+$')
+      - bridge_cluster_probe_pod is match('^[a-zA-Z0-9.-]+$')
+      - bridge_cluster_probe_target_url is match('^https?://\S+$')
+    fail_msg: Provide a specific existing ready Pod and HTTP endpoint to test physical-cluster Pod connectivity.
+  when: bridge_existing_cluster | bool
+
+- name: Verify the existing physical Kubernetes node remains Ready
+  ansible.builtin.command:
+    argv:
+      - kubectl
+      - --kubeconfig=/etc/kubernetes/admin.conf
+      - wait
+      - 'node/{{ bridge_cluster_node_name }}'
+      - --for=condition=Ready
+      - --timeout=15s
+  changed_when: false
+  when: bridge_existing_cluster | bool
+
+- name: Verify existing Calico daemonset pods remain ready
+  ansible.builtin.command:
+    argv:
+      - kubectl
+      - --kubeconfig=/etc/kubernetes/admin.conf
+      - -n
+      - kube-system
+      - rollout
+      - status
+      - daemonset/calico-node
+      - --timeout=15s
+  changed_when: false
+  when: bridge_existing_cluster | bool
+
+- name: Verify the existing Pod probe is Ready
+  ansible.builtin.command:
+    argv:
+      - kubectl
+      - --kubeconfig=/etc/kubernetes/admin.conf
+      - -n
+      - '{{ bridge_cluster_probe_namespace }}'
+      - wait
+      - 'pod/{{ bridge_cluster_probe_pod }}'
+      - --for=condition=Ready
+      - --timeout=15s
+  changed_when: false
+  when: bridge_existing_cluster | bool
+
+- name: Test physical-cluster Pod network from an existing Pod
+  ansible.builtin.command:
+    argv:
+      - kubectl
+      - --kubeconfig=/etc/kubernetes/admin.conf
+      - -n
+      - '{{ bridge_cluster_probe_namespace }}'
+      - exec
+      - '{{ bridge_cluster_probe_pod }}'
+      - --
+      - curl
+      - -fsS
+      - --connect-timeout
+      - '2'
+      - --max-time
+      - '8'
+      - '{{ bridge_cluster_probe_target_url }}'
+  changed_when: false
+  when: bridge_existing_cluster | bool
