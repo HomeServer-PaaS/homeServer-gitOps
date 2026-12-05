@@ -1,0 +1,15 @@
+# Terraform state and local variable files (never commit; state can contain secrets)
+terraform/**/.terraform/
+terraform/**/*.tfstate
+terraform/**/*.tfstate.*
+terraform/**/crash.log
+terraform/**/*.tfvars
+terraform/**/*.tfvars.json
+!terraform/**/*.tfvars.example
+
+# Real Ansible inventories stay local (see ansible/.gitignore for more)
+/ansible/inventory/production/
+/ansible/inventory/local/
+
+# Local tool state
+.playwright-mcp/

@@ -1,6 +1,6 @@
 # 🏠 홈 VM Kubernetes 클러스터 Ansible 자동화
 
-두 물리 libvirt 호스트의 유선 브리지를 안전장치와 함께 준비하고, 별도로 생성한 Ubuntu VM에 새 kubeadm Control Plane과 Worker를 구성합니다. Controller는 Docker Compose 컨테이너에서 실행합니다. 이 저장소는 기존 물리 클러스터에 Worker를 추가하지 않습니다.
+두 물리 libvirt 호스트의 유선 브리지를 안전장치와 함께 준비하고, 별도로 생성한 Ubuntu VM에 새 kubeadm Control Plane과 Worker를 구성합니다. Controller는 Docker Compose 컨테이너에서 실행합니다. `homeServer-gitOps` 저장소의 `ansible/` 디렉터리이며, 이전 `homeServer-Ansible` 저장소의 내용을 이력과 함께 옮겨 왔습니다. 이 자동화는 기존 물리 클러스터에 Worker를 추가하지 않습니다.
 
 > ⚠️ **실행 전 확인**
 >
@@ -14,7 +14,7 @@
 | 실행 위치 | Docker Engine과 Compose가 있는 Ansible Controller |
 | 대상 | 두 물리 libvirt 호스트와 별도 Control Plane VM 한 대·Worker VM들 |
 | 기본 구성 | Ubuntu 24.04 x86_64 · Kubernetes 1.37.0 · containerd 2.3.6 · runc 1.5.2 (예시 버전) |
-| VM 수명주기 | 별도 비공개 Terraform/libvirt 프로젝트. 이 저장소에는 Terraform 코드가 없음 |
+| VM 수명주기 | 같은 저장소의 `terraform/` (VM 정의는 이슈 #5에서 추가하며 현재는 비어 있음) |
 | 운영 정보 | `inventory/production/`에 보관하며 Git·Docker 이미지에서 제외 |
 
 ## 🔄 실행 단계
@@ -22,7 +22,7 @@
 | 순서 | Playbook | 동작 |
 |---|---|---|
 | 1 | [host-bridge.yml](playbooks/host-bridge.yml) | 물리 호스트 한 대의 유선 브리지 전환, 시간 제한 롤백과 기존 클러스터 점검 |
-| 2 | 별도 Terraform 프로젝트 | VM 생성, cloud-init 네트워크·SSH, 비밀 없는 VM 매핑 출력 |
+| 2 | `terraform/` (같은 저장소) | VM 생성, cloud-init 네트워크·SSH, 비밀 없는 VM 매핑 출력 |
 | 3 | [preflight.yml](playbooks/preflight.yml) | 선택한 VM의 사전 상태와 신규 클러스터 경로 확인 (읽기 전용) |
 | 4 | [prepare-node.yml](playbooks/prepare-node.yml) | VM에 커널 설정, containerd, kubeadm·kubelet 설치 |
 | 5 | [init-control-plane.yml](playbooks/init-control-plane.yml) | 새 VM의 단일 Control Plane 초기화 |
@@ -56,7 +56,7 @@
 
 ```bash
 mkdir -p inventory/production
-# 별도 Terraform 프로젝트의 output 형식을 확인한 뒤 비밀 없는 매핑만 기록합니다.
+# `terraform/`의 output 형식을 확인한 뒤 비밀 없는 매핑만 기록합니다.
 # terraform output -raw ansible_inventory > inventory/production/vms.yml
 # 예시 파일은 운영 인벤토리를 작성할 때의 형식 참고용이며 그대로 실행하지 않습니다.
 ```
@@ -65,7 +65,7 @@ mkdir -p inventory/production
 
 ## 🚀 실행 방법
 
-모든 예시는 저장소 루트에서 실행합니다. 예시 별칭은 운영 인벤토리의 해당 VM/호스트 별칭으로 바꿉니다. `inventory/production/`이 없으면 실행하지 마세요.
+모든 예시는 이 저장소의 `ansible/` 디렉터리에서 실행합니다. 예시 별칭은 운영 인벤토리의 해당 VM/호스트 별칭으로 바꿉니다. `inventory/production/`이 없으면 실행하지 마세요.
 
 ### 1. Controller 빌드와 접속 확인
 
