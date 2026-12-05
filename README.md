@@ -193,4 +193,9 @@ infrastructure/
 └── calico/
     ├── kustomization.yaml
     └── wired-network.yaml         # 기존 Installation/default의 유선 주소 탐지
+terraform/                         # VM 생성 코드 (Argo CD 추적 밖, 현재 뼈대만 있음)
+ansible/                           # VM 노드 준비 Playbook (Argo CD 추적 밖, 자세한 내용은 ansible/README.md)
+.github/workflows/                 # Ansible·Terraform 검증과 main PR head 검사
 ```
+
+`terraform/`과 `ansible/`는 어떤 Argo CD Application도 추적하지 않으므로 동기화 대상이 아닙니다. Terraform state, `*.tfvars`, 운영 인벤토리는 Git에 올리지 않습니다(`.gitignore`).

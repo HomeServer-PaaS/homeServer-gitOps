@@ -1,0 +1,239 @@
+---
+- name: Verify one VM Kubernetes Node on its new cluster
+  hosts: vm_control_planes:vm_workers
+  gather_facts: false
+  serial: 1
+  any_errors_fatal: true
+  become: true
+
+  pre_tasks:
+    - name: Require exactly one selected VM and one new VM Control Plane
+      ansible.builtin.assert:
+        that:
+          - ansible_limit is defined
+          - ansible_limit == inventory_hostname
+          - ansible_play_hosts_all | length == 1
+          - groups.get('vm_control_planes', []) | length == 1
+          - (inventory_hostname in groups.get('vm_control_planes', [])) != (inventory_hostname in groups.get('vm_workers', []))
+          - inventory_hostname not in groups.get('libvirt_hosts', [])
+          - vm_role | default('') == ('control-plane' if inventory_hostname in groups.get('vm_control_planes', []) else 'worker')
+          - kubernetes_node_name == inventory_hostname
+        fail_msg: Use --limit with exactly one VM Node and one vm_control_planes inventory host.
+
+    - name: Require Workers to identify the new VM Control Plane
+      ansible.builtin.assert:
+        that:
+          - target_control_plane is defined
+          - target_control_plane in groups.get('vm_control_planes', [])
+        fail_msg: Worker verification requires an explicit new VM Control Plane target.
+      when: inventory_hostname in groups.get('vm_workers', [])
+
+    - name: Set the selected VM Control Plane for verification
+      ansible.builtin.set_fact:
+        verify_control_plane: "{{ target_control_plane if inventory_hostname in groups.get('vm_workers', []) else inventory_hostname }}"
+
+    - name: Reject a missing or mismatched new VM Control Plane
+      ansible.builtin.assert:
+        that:
+          - hostvars[verify_control_plane].kubernetes_node_ip is defined
+          - hostvars[verify_control_plane].kubernetes_node_name == verify_control_plane
+
+  tasks:
+    - name: Confirm the Worker can still reach its selected VM API
+      ansible.builtin.wait_for:
+        host: "{{ hostvars[verify_control_plane].kubernetes_node_ip }}"
+        port: "{{ kubernetes_api_port | default(6443) | int }}"
+        state: started
+        connect_timeout: 3
+        timeout: 10
+      changed_when: false
+      when: inventory_hostname in groups.get('vm_workers', [])
+
+    - name: Read the Node object from the selected VM Control Plane
+      ansible.builtin.command:
+        argv: [kubectl, --kubeconfig, /etc/kubernetes/admin.conf, get, node, "{{ kubernetes_node_name }}", --output=json]
+      delegate_to: "{{ verify_control_plane }}"
+      register: verified_node
+      changed_when: false
+
+    - name: Validate identity, wired InternalIP, and kubelet minor version
+      ansible.builtin.assert:
+        that:
+          - (verified_node.stdout | from_json).metadata.name == kubernetes_node_name
+          - "((verified_node.stdout | from_json).status.addresses | selectattr('type', 'equalto', 'InternalIP') | map(attribute='address') | first) == kubernetes_node_ip"
+          - "(verified_node.stdout | from_json).status.nodeInfo.kubeletVersion.startswith('v' ~ kubernetes_minor_version ~ '.')"
+        fail_msg: Node identity, InternalIP, or kubelet minor version differs from Inventory.
+
+    - name: Require Node Ready once CNI is expected
+      ansible.builtin.assert:
+        that:
+          - "((verified_node.stdout | from_json).status.conditions | selectattr('type', 'equalto', 'Ready') | map(attribute='status') | first) == 'True'"
+      when: inventory_hostname in groups.get('vm_workers', []) or verify_cni_ready | default(false) | bool
+
+    - name: Require Calico to select the Worker's wired Node address
+      ansible.builtin.assert:
+        that:
+          - "((verified_node.stdout | from_json).metadata.annotations | default({})).get('projectcalico.org/IPv4Address', '').split('/')[0] == kubernetes_node_ip"
+        fail_msg: Calico selected a different address or did not publish its Node IPv4 address.
+      when: inventory_hostname in groups.get('vm_workers', [])
+
+    - name: Read kube-system Pods on this Node
+      ansible.builtin.command:
+        argv: [kubectl, --kubeconfig, /etc/kubernetes/admin.conf, -n, kube-system, get, pods, --field-selector, "spec.nodeName={{ kubernetes_node_name }}", --output=json]
+      delegate_to: "{{ verify_control_plane }}"
+      register: verified_system_pods
+      changed_when: false
+
+    - name: Require all four Control Plane static Pods running
+      ansible.builtin.assert:
+        that:
+          - "((verified_system_pods.stdout | from_json).items | selectattr('metadata.name', 'match', '^' ~ item ~ '-' ~ kubernetes_node_name ~ '$') | selectattr('status.phase', 'equalto', 'Running') | list | length) == 1"
+        fail_msg: "{{ item }} static Pod is not running on the new VM Control Plane."
+      loop: [etcd, kube-apiserver, kube-controller-manager, kube-scheduler]
+      when: inventory_hostname in groups.get('vm_control_planes', [])
+
+    - name: Require kube-proxy Pod to exist on a Worker
+      ansible.builtin.assert:
+        that:
+          - "((verified_system_pods.stdout | from_json).items | selectattr('metadata.labels.k8s-app', 'equalto', 'kube-proxy') | list | length) == 1"
+      when: inventory_hostname in groups.get('vm_workers', [])
+
+    - name: Wait for the Worker's kube-proxy Pod to be Ready
+      ansible.builtin.command:
+        argv: [kubectl, --kubeconfig, /etc/kubernetes/admin.conf, -n, kube-system, wait, pod, --field-selector, "spec.nodeName={{ kubernetes_node_name }}", --selector, k8s-app=kube-proxy, --for=condition=Ready, --timeout=10s]
+      delegate_to: "{{ verify_control_plane }}"
+      changed_when: false
+      when: inventory_hostname in groups.get('vm_workers', [])
+
+    - name: Read the selected Node's Calico Pods
+      ansible.builtin.command:
+        argv: [kubectl, --kubeconfig, /etc/kubernetes/admin.conf, -n, calico-system, get, pods, --field-selector, "spec.nodeName={{ kubernetes_node_name }}", --output=json]
+      delegate_to: "{{ verify_control_plane }}"
+      register: verified_calico_pods
+      changed_when: false
+      when: inventory_hostname in groups.get('vm_workers', [])
+
+    - name: Require one Calico node and CSI driver Pod on a Worker
+      ansible.builtin.assert:
+        that:
+          - "((verified_calico_pods.stdout | from_json).items | selectattr('metadata.labels.k8s-app', 'equalto', item) | list | length) == 1"
+        fail_msg: "{{ item }} is missing or duplicated on this Worker."
+      loop: [calico-node, csi-node-driver]
+      when: inventory_hostname in groups.get('vm_workers', [])
+
+    - name: Wait for Worker Calico Pods to be Ready
+      ansible.builtin.command:
+        argv: [kubectl, --kubeconfig, /etc/kubernetes/admin.conf, -n, calico-system, wait, pod, --field-selector, "spec.nodeName={{ kubernetes_node_name }}", --selector, "k8s-app={{ item }}", --for=condition=Ready, --timeout=10s]
+      delegate_to: "{{ verify_control_plane }}"
+      loop: [calico-node, csi-node-driver]
+      changed_when: false
+      when: inventory_hostname in groups.get('vm_workers', [])
+
+    - name: Verify reverse Control Plane to Worker kubelet access
+      ansible.builtin.wait_for:
+        host: "{{ kubernetes_node_ip }}"
+        port: 10250
+        state: started
+        timeout: 10
+        connect_timeout: 3
+      delegate_to: "{{ verify_control_plane }}"
+      changed_when: false
+      when: inventory_hostname in groups.get('vm_workers', [])
+
+    - name: Probe cross-node Pod traffic and remove probes even on failure
+      block:
+        - name: Create a probe Pod on the selected VM Control Plane
+          ansible.builtin.command:
+            argv: [kubectl, --kubeconfig, /etc/kubernetes/admin.conf, -n, default, create, -f, -, --output=json]
+            stdin: "{{ probe_control_plane_manifest | to_json }}"
+          delegate_to: "{{ verify_control_plane }}"
+          vars:
+            probe_control_plane_manifest:
+              apiVersion: v1
+              kind: Pod
+              metadata:
+                generateName: vm-network-probe-cp-
+                labels:
+                  app: vm-network-probe
+              spec:
+                nodeName: "{{ verify_control_plane }}"
+                restartPolicy: Never
+                containers:
+                  - name: probe
+                    image: "{{ network_probe_image | default('busybox:1.36.1') }}"
+                    command: [sleep, '600']
+          register: verify_probe_cp
+          changed_when: true
+
+        - name: Create a probe Pod on the selected Worker
+          ansible.builtin.command:
+            argv: [kubectl, --kubeconfig, /etc/kubernetes/admin.conf, -n, default, create, -f, -, --output=json]
+            stdin: "{{ probe_worker_manifest | to_json }}"
+          delegate_to: "{{ verify_control_plane }}"
+          vars:
+            probe_worker_manifest:
+              apiVersion: v1
+              kind: Pod
+              metadata:
+                generateName: vm-network-probe-worker-
+                labels:
+                  app: vm-network-probe
+              spec:
+                nodeName: "{{ kubernetes_node_name }}"
+                restartPolicy: Never
+                containers:
+                  - name: probe
+                    image: "{{ network_probe_image | default('busybox:1.36.1') }}"
+                    command: [sleep, '600']
+          register: verify_probe_worker
+          changed_when: true
+
+        - name: Wait for both probes to become Ready
+          ansible.builtin.command:
+            argv: [kubectl, --kubeconfig, /etc/kubernetes/admin.conf, -n, default, wait, "pod/{{ item }}", --for=condition=Ready, --timeout=120s]
+          delegate_to: "{{ verify_control_plane }}"
+          loop:
+            - "{{ (verify_probe_cp.stdout | from_json).metadata.name }}"
+            - "{{ (verify_probe_worker.stdout | from_json).metadata.name }}"
+          changed_when: false
+
+        - name: Read the two probe Pod addresses
+          ansible.builtin.command:
+            argv: [kubectl, --kubeconfig, /etc/kubernetes/admin.conf, -n, default, get, pod, "{{ item }}", --output=json]
+          delegate_to: "{{ verify_control_plane }}"
+          loop:
+            - "{{ (verify_probe_cp.stdout | from_json).metadata.name }}"
+            - "{{ (verify_probe_worker.stdout | from_json).metadata.name }}"
+          register: verify_probe_addresses
+          changed_when: false
+
+        - name: Require both probes on the intended separate VM Nodes
+          ansible.builtin.assert:
+            that:
+              - "(verify_probe_addresses.results[0].stdout | from_json).spec.nodeName == verify_control_plane"
+              - "(verify_probe_addresses.results[1].stdout | from_json).spec.nodeName == kubernetes_node_name"
+              - "(verify_probe_addresses.results[0].stdout | from_json).status.podIP is defined"
+              - "(verify_probe_addresses.results[1].stdout | from_json).status.podIP is defined"
+              - "(verify_probe_addresses.results[0].stdout | from_json).status.podIP != (verify_probe_addresses.results[1].stdout | from_json).status.podIP"
+
+        - name: Ping between cross-node Pods in both directions
+          ansible.builtin.command:
+            argv: [kubectl, --kubeconfig, /etc/kubernetes/admin.conf, -n, default, exec, "{{ item.source }}", --, ping, -c, '2', -W, '3', "{{ item.destination }}"]
+          delegate_to: "{{ verify_control_plane }}"
+          loop:
+            - source: "{{ (verify_probe_cp.stdout | from_json).metadata.name }}"
+              destination: "{{ (verify_probe_addresses.results[1].stdout | from_json).status.podIP }}"
+            - source: "{{ (verify_probe_worker.stdout | from_json).metadata.name }}"
+              destination: "{{ (verify_probe_addresses.results[0].stdout | from_json).status.podIP }}"
+          changed_when: false
+      always:
+        - name: Delete only the probe Pods created by this verification run
+          ansible.builtin.command:
+            argv: [kubectl, --kubeconfig, /etc/kubernetes/admin.conf, -n, default, delete, pod, "{{ (item.stdout | from_json).metadata.name }}", --wait=true, --timeout=30s]
+          delegate_to: "{{ verify_control_plane }}"
+          loop:
+            - "{{ verify_probe_cp | default({}) }}"
+            - "{{ verify_probe_worker | default({}) }}"
+          when: item.stdout is defined and item.rc | default(1) == 0
+          changed_when: true
+      when: inventory_hostname in groups.get('vm_workers', [])

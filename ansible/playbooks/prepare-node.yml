@@ -1,0 +1,44 @@
+---
+- name: Prepare one clean Kubernetes VM node
+  hosts: vm_control_planes:vm_workers
+  gather_facts: false
+  serial: 1
+  any_errors_fatal: true
+  become: true
+
+  pre_tasks:
+    - name: Require exactly one selected VM with a matching role
+      ansible.builtin.assert:
+        that:
+          - ansible_limit is defined
+          - ansible_limit == inventory_hostname
+          - ansible_play_hosts_all | length == 1
+          - (inventory_hostname in groups['vm_control_planes']) != (inventory_hostname in groups['vm_workers'])
+          - (vm_role | default('')) == ('control-plane' if inventory_hostname in groups['vm_control_planes'] else 'worker')
+          - kubernetes_node_name | default('') == inventory_hostname
+        fail_msg: Use --limit to select one VM and check its role before making changes.
+
+    - name: Read VM facts after target validation
+      ansible.builtin.setup:
+
+    - name: Reject partial Kubernetes and runtime state
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      loop:
+        - /etc/kubernetes/admin.conf
+        - /etc/kubernetes/manifests
+        - /var/lib/etcd
+        - /usr/local/bin/containerd
+        - /usr/bin/containerd
+      register: existing_vm_state
+
+    - name: Refuse to prepare a VM with prior state
+      ansible.builtin.assert:
+        that:
+          - existing_vm_state.results | selectattr('stat.exists') | list | length == 0
+        fail_msg: Recreating a disposable VM or manually recovering state is required; preparation never overwrites it.
+
+  roles:
+    - common
+    - containerd
+    - kubernetes-node
