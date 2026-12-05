@@ -46,6 +46,7 @@
 
 - Controller의 Docker Engine/Compose, SSH agent, SSH 별칭, `known_hosts`를 준비합니다. 이미지에는 개인키를 넣지 않습니다. VM의 SSH 키는 최초 신뢰 후 변경을 거부하도록 VM 별칭에만 `accept-new`를 쓰며, 물리 호스트는 기존 호스트 키 검사를 유지합니다.
 - 물리 호스트의 Netplan 원본과 NIC/주소, 별도의 관리 SSH 연결, 유선 상대, 기존 클러스터의 실제 Pod→서비스 통신 검사 대상을 확인합니다. 롤백 타이머를 취소하기 전에 별도 접속 세션에서도 정상 동작을 확인하세요.
+- 호스트 준비 변수: 물리 호스트의 `host_vars`에 `bridge_existing_cluster`(bool)를 반드시 명시합니다. 호스트에 `/etc/kubernetes/admin.conf` 또는 `kubelet.conf`가 있으면 `true`여야 하고, `true`이면 `kubectl wait`·`calico-node` rollout·Pod `curl` 검증이 실행됩니다. Calico를 Tigera Operator로 설치한 클러스터는 `bridge_cluster_calico_namespace: calico-system`을 사용합니다(기본값, 예시 `hypervisor-a.yml` 참고).
 - 물리 호스트의 IP forwarding 영속화와 libvirt `default` NAT·UFW 공존 여부는 **별도 수동 준비 단계**에서 확인합니다. 브리지 Playbook이 NAT 또는 forwarding을 조용히 설정하지 않습니다.
 - 각 물리 호스트의 OS 인식 메모리·실제 가용량·기존 서비스 사용량과 VM 배치 후 여유를 측정합니다. 예시 인벤토리의 주소나 임의의 사양을 운영값으로 간주하지 마세요.
 - 새 VM의 유선 주소는 Kubernetes Node IP이며, 별도 libvirt NAT NIC가 기본 인터넷 경로를 제공합니다. VM→새 API `6443`, 새 Control Plane→Worker kubelet `10250`, Calico 사용 시 노드 간 VXLAN UDP `4789` 경로를 검증합니다.
@@ -103,7 +104,15 @@ docker compose run --rm ansible ansible-playbook -i inventory/production/ playbo
 docker compose run --rm ansible ansible-playbook -i inventory/production/ playbooks/verify-node.yml --limit vm-cp-01
 ```
 
-이후 **새 클러스터에** Calico를 별도 설치하고, 실제 Pod CIDR·Node IP 자동 탐지 범위·Control Plane Ready를 확인합니다. CNI 준비 후 `verify-node.yml --limit vm-cp-01 -e verify_cni_ready=true`로 다시 검증합니다.
+`kubectl`은 Control Plane VM(`vm_role: control-plane`)에만 설치되고 버전은 `kubernetes_package_version`에 고정(hold)됩니다. Worker에는 설치되지 않으므로 클러스터 명령은 Control Plane VM에서 `sudo kubectl --kubeconfig /etc/kubernetes/admin.conf ...`로 실행합니다.
+
+이후 **새 클러스터에** Calico를 별도로 설치합니다. 이 저장소의 자동화는 CNI를 설치하지 않으며, 순서는 다음과 같습니다.
+
+1. Control Plane VM에서 Tigera Operator와 CRD를 설치하고 `Installation`에 새 클러스터의 Pod CIDR(기존 클러스터와 겹치지 않는 대역)과 Node IP 자동 탐지 범위를 지정합니다.
+2. `calico-system`의 `calico-node`·`calico-kube-controllers`와 Control Plane의 Ready를 확인합니다.
+3. CNI 준비 후 `verify-node.yml --limit vm-cp-01 -e verify_cni_ready=true`로 다시 검증합니다.
+
+루트 `README.md`의 `infrastructure/calico/`와 `argocd/calico.yaml`은 **기존 클러스터**의 유선 주소 탐지 설정입니다. 새 클러스터의 Argo CD에 같은 Application을 등록하기 전에 CIDR 값을 새 클러스터 기준으로 바꿔야 합니다.
 
 ### 5. Worker 한 대씩 가입·검증
 

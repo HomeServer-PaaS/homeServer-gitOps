@@ -198,4 +198,17 @@ ansible/                           # VM 노드 준비 Playbook (Argo CD 추적 �
 .github/workflows/                 # Ansible·Terraform 검증과 main PR head 검사
 ```
 
+### VM 노드 이전 작업 위치
+
+VM 노드 이전(이슈 #5)의 명령은 디렉터리별로 실행합니다. 새 클러스터는 기존 클러스터를 유지한 채 별도 Pod·Service 대역으로 구성합니다.
+
+| 단계 | 위치 | 내용 |
+|---|---|---|
+| 호스트 브리지, VM 준비, `kubeadm init`/`join` | `ansible/` | Docker Compose Controller에서 실행. 순서와 안전장치는 [ansible/README.md](ansible/README.md) |
+| VM 생성 | `terraform/` | VM 정의는 #5에서 추가. 현재는 뼈대만 있음 |
+| 새 클러스터 Calico | 새 Control Plane VM | 자동화 밖의 수동 설치. `kubectl`은 Control Plane VM에만 있음 |
+| 앱·Ingress 복원 | 이 저장소의 `argocd/`, `apps/`, `infrastructure/` | 새 클러스터 준비 후 등록 |
+
+위의 Calico 유선 주소 탐지 설정(`infrastructure/calico/`)은 기존 클러스터용입니다. 새 클러스터에 같은 Application을 등록하기 전에 CIDR을 새 클러스터 기준으로 확인합니다.
+
 `terraform/`과 `ansible/`는 어떤 Argo CD Application도 추적하지 않으므로 동기화 대상이 아닙니다. Terraform state, `*.tfvars`, 운영 인벤토리는 Git에 올리지 않습니다(`.gitignore`).
