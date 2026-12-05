@@ -58,7 +58,6 @@
         - /etc/kubernetes/kubelet.conf
         - /etc/kubernetes/bootstrap-kubelet.conf
         - /etc/kubernetes/admin.conf
-        - /etc/kubernetes/manifests
         - /var/lib/etcd
       register: worker_cluster_state
 
