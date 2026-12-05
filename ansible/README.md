@@ -4,7 +4,7 @@
 
 > ⚠️ **실행 전 확인**
 >
-> `inventory/example/`은 예약 문서 주소와 가짜 별칭만 사용하며 실제 서버에 적용할 수 없습니다. 물리 호스트의 네트워크 변경과 VM의 클러스터 초기화는 실제 서비스에 영향을 줄 수 있으므로, 운영 인벤토리·접속 복구 경로·기존 클러스터의 Pod 통신·호스트별 가용 메모리를 별도 검토한 뒤 한 대씩 실행하세요. 이 문서의 명령은 실행 예시이며 이 저장소에서 실호스트에 적용한 기록이 아닙니다.
+> `inventory/example/`은 예약 문서 주소와 가짜 별칭만 사용하며 실제 서버에 적용할 수 없습니다. 물리 호스트의 네트워크 변경과 VM의 클러스터 초기화는 실제 서비스에 영향을 줄 수 있으므로, 운영 인벤토리·접속 복구 경로·기존 클러스터의 Pod 통신·호스트별 가용 메모리를 별도 검토한 뒤 한 대씩 실행하세요. 이 문서의 명령은 실행 예시입니다. 실제 적용 기록은 이슈 #23에 있고, 운영 인벤토리와 값은 Git에 없습니다.
 
 ## 🧭 한눈에 보기
 
@@ -112,7 +112,7 @@ docker compose run --rm ansible ansible-playbook -i inventory/production/ playbo
 2. `calico-system`의 `calico-node`·`calico-kube-controllers`와 Control Plane의 Ready를 확인합니다.
 3. CNI 준비 후 `verify-node.yml --limit vm-cp-01 -e verify_cni_ready=true`로 다시 검증합니다.
 
-루트 `README.md`의 `infrastructure/calico/`와 `argocd/calico.yaml`은 **기존 클러스터**의 유선 주소 탐지 설정입니다. 새 클러스터의 Argo CD에 같은 Application을 등록하기 전에 CIDR 값을 새 클러스터 기준으로 바꿔야 합니다.
+루트 `README.md`의 `infrastructure/calico/`와 `argocd/calico.yaml`은 VM 클러스터의 유선 주소 탐지 설정이며 Application으로 등록되어 있습니다. 클러스터를 새로 만들 때는 등록 전에 CIDR 값을 그 클러스터 기준으로 확인합니다.
 
 ### 5. Worker 한 대씩 가입·검증
 
