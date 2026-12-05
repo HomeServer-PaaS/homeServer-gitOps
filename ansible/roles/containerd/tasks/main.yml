@@ -25,7 +25,7 @@
     that:
       - not item.stat.exists
     fail_msg: >-
-      {{ item.stat.path }} already exists. Inspect the runtime installation
+      {{ item.item }} already exists. Inspect the runtime installation
       manually before preparing this Worker.
   loop: "{{ existing_containerd_paths.results }}"
 

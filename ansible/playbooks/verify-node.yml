@@ -49,6 +49,14 @@
       changed_when: false
       when: inventory_hostname in groups.get('vm_workers', [])
 
+    # A Node registers before it is Ready, so a run right after join-worker
+    # would fail the Ready assertion below. Wait for it instead of failing.
+    - name: Wait for the Node to become Ready
+      ansible.builtin.command:
+        argv: [kubectl, --kubeconfig, /etc/kubernetes/admin.conf, wait, --for=condition=Ready, "node/{{ kubernetes_node_name }}", --timeout=180s]
+      delegate_to: "{{ verify_control_plane }}"
+      changed_when: false
+
     - name: Read the Node object from the selected VM Control Plane
       ansible.builtin.command:
         argv: [kubectl, --kubeconfig, /etc/kubernetes/admin.conf, get, node, "{{ kubernetes_node_name }}", --output=json]
@@ -87,7 +95,7 @@
     - name: Require all four Control Plane static Pods running
       ansible.builtin.assert:
         that:
-          - "((verified_system_pods.stdout | from_json).items | selectattr('metadata.name', 'match', '^' ~ item ~ '-' ~ kubernetes_node_name ~ '$') | selectattr('status.phase', 'equalto', 'Running') | list | length) == 1"
+          - "((verified_system_pods.stdout | from_json)['items'] | selectattr('metadata.name', 'match', '^' ~ item ~ '-' ~ kubernetes_node_name ~ '$') | selectattr('status.phase', 'equalto', 'Running') | list | length) == 1"
         fail_msg: "{{ item }} static Pod is not running on the new VM Control Plane."
       loop: [etcd, kube-apiserver, kube-controller-manager, kube-scheduler]
       when: inventory_hostname in groups.get('vm_control_planes', [])
@@ -95,7 +103,7 @@
     - name: Require kube-proxy Pod to exist on a Worker
       ansible.builtin.assert:
         that:
-          - "((verified_system_pods.stdout | from_json).items | selectattr('metadata.labels.k8s-app', 'equalto', 'kube-proxy') | list | length) == 1"
+          - "((verified_system_pods.stdout | from_json)['items'] | selectattr('metadata.labels.k8s-app', 'equalto', 'kube-proxy') | list | length) == 1"
       when: inventory_hostname in groups.get('vm_workers', [])
 
     - name: Wait for the Worker's kube-proxy Pod to be Ready
@@ -116,7 +124,7 @@
     - name: Require one Calico node and CSI driver Pod on a Worker
       ansible.builtin.assert:
         that:
-          - "((verified_calico_pods.stdout | from_json).items | selectattr('metadata.labels.k8s-app', 'equalto', item) | list | length) == 1"
+          - "((verified_calico_pods.stdout | from_json)['items'] | selectattr('metadata.labels.k8s-app', 'equalto', item) | list | length) == 1"
         fail_msg: "{{ item }} is missing or duplicated on this Worker."
       loop: [calico-node, csi-node-driver]
       when: inventory_hostname in groups.get('vm_workers', [])
@@ -158,6 +166,7 @@
               spec:
                 nodeName: "{{ verify_control_plane }}"
                 restartPolicy: Never
+                terminationGracePeriodSeconds: 2
                 containers:
                   - name: probe
                     image: "{{ network_probe_image | default('busybox:1.36.1') }}"
@@ -181,6 +190,7 @@
               spec:
                 nodeName: "{{ kubernetes_node_name }}"
                 restartPolicy: Never
+                terminationGracePeriodSeconds: 2
                 containers:
                   - name: probe
                     image: "{{ network_probe_image | default('busybox:1.36.1') }}"

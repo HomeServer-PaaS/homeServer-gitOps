@@ -33,7 +33,6 @@
       loop:
         - /etc/kubernetes/admin.conf
         - /etc/kubernetes/kubelet.conf
-        - /etc/kubernetes/manifests
         - /etc/kubernetes/pki
         - /var/lib/etcd
       register: existing_control_plane_state

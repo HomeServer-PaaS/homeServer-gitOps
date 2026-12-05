@@ -135,7 +135,7 @@
     - name: Query the new Control Plane API version
       ansible.builtin.command:
         argv: [kubectl, --kubeconfig, /etc/kubernetes/admin.conf, version, --output=json]
-      delegate_to: "{{ target_control_plane }}"
+      delegate_to: "{{ target_control_plane | default(inventory_hostname) }}"
       become: true
       register: vm_control_plane_version
       changed_when: false
@@ -144,7 +144,7 @@
     - name: Query the new API server certificate SANs
       ansible.builtin.command:
         argv: [openssl, x509, -in, /etc/kubernetes/pki/apiserver.crt, -noout, -ext, subjectAltName]
-      delegate_to: "{{ target_control_plane }}"
+      delegate_to: "{{ target_control_plane | default(inventory_hostname) }}"
       become: true
       register: vm_api_certificate_sans
       changed_when: false

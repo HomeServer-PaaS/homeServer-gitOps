@@ -6,8 +6,10 @@ Terraform creates the VMs. It does not configure anything inside them: OS prepar
 
 ## What it creates
 
-Per libvirt host: one storage pool and one Ubuntu 24.04 cloud image volume.
-Per VM: a backing-store disk, a cloud-init disk (user-data, meta-data, network-config) and a domain (Q35, UEFI, two virtio NICs, autostart).
+Per libvirt host: one directory storage pool owned by the QEMU user and group of the host.
+Per VM: an independent disk (a full copy of the prepared Ubuntu 24.04 cloud image, no backing store), a cloud-init disk (user-data, meta-data, network-config) and a domain (Q35, UEFI with ACPI, two virtio NICs, autostart).
+
+The domain refers to its disks by file path, not by pool and volume name. On Ubuntu 24.04 hosts, libvirt's AppArmor helper writes no disk rules for `type='volume'` disks, and QEMU then fails with `Permission denied`.
 
 | NIC | Attached to | Address |
 |---|---|---|
@@ -42,7 +44,19 @@ terraform output -raw ansible_inventory > ../ansible/inventory/production/vms.ym
 ```
 
 - The host account must be in the `libvirt` group, and `br-wired` and the `default` network must exist (host preparation).
-- The base image is downloaded by Terraform and uploaded to each host over SSH, so the first apply takes time.
+- Prepare the base image once on the operator's machine, and point `base_image_url` at it. An upload cannot change the image size, so resize it first (the disk size of every VM is the size of this image):
+
+  ```bash
+  curl -LO https://cloud-images.ubuntu.com/noble/current/noble-server-cloudimg-amd64.img
+  qemu-img convert -O qcow2 noble-server-cloudimg-amd64.img noble-30g.qcow2
+  qemu-img resize noble-30g.qcow2 30G
+  ```
+
+- The image is uploaded to each host over SSH once per VM, so the first apply takes time.
+- `pool_path` should be under `/var/lib/libvirt/images/` on Ubuntu hosts. Terraform creates the directory with the pool.
+- Pool permissions cannot be changed in place by the provider. Changing them re-creates the pool resources.
+- If a VM fails to start, libvirt keeps a defined domain that is not in the state. Remove it with `virsh undefine --nvram <name>` before the next apply.
+- `-target` on a `for_each` resource still creates all instances of its dependencies. Check `terraform plan` afterwards.
 - `ip` is also the Ansible SSH address and the Kubernetes node IP. MAC addresses are derived from its last octet.
 - Re-creating a VM: raise its `generation` so cloud-init treats it as a new instance.
 
