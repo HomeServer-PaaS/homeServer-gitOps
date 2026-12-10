@@ -1,0 +1,22 @@
+# 새 클러스터 재구축용 root. calico.yaml과 cloudflared.yaml을 동기화에서 제외한다.
+# 등록 시점이 되면 exclude가 없는 root.yaml을 다시 apply해 제외를 푼다.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: root
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/HomeServer-PaaS/homeServer-gitOps.git
+    targetRevision: main
+    path: argocd/apps
+    directory:
+      exclude: '{calico.yaml,cloudflared.yaml}'
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: argocd
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
