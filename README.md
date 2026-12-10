@@ -42,7 +42,7 @@ VM 노드는 Terraform(HCL), Ansible Playbook, YAML 선언을 조합해 만듭�
 | ① VM 생성 | Terraform (`terraform/`) | `vms` 맵을 읽어 libvirt 풀·디스크·VM을 만들고, cloud-init(YAML)로 hostname·SSH 공개키·고정 주소를 넣음 | `terraform plan`을 읽고 `apply` 승인 |
 | ② 인벤토리 출력 | Terraform → Ansible | `terraform output -raw ansible_inventory`가 비밀 없는 `vms.yml`을 만듦 | 결과를 `inventory/production/`(Git 제외)에 저장 |
 | ③ 노드 구성 | Ansible (`ansible/`) | `preflight` → `prepare-node` → `init-control-plane`/`join-worker` → `verify-node` | `--limit`으로 VM 한 대씩 지정하고 결과 확인 |
-| ④ 클러스터 내용 | Argo CD (`argocd/`, `apps/`, `infrastructure/`) | Application YAML을 등록하면 `main`의 YAML을 자동 동기화 | Calico 수동 설치(init 후, Worker 가입 전), Application 등록, Tunnel 토큰 Secret |
+| ④ 클러스터 내용 | Argo CD (`argocd/`, `apps/`, `infrastructure/`) | `root` Application을 등록하면 `argocd/apps/`의 Application과 `main`의 YAML을 자동 동기화 | Calico 수동 설치(init 후, Worker 가입 전), `root` 등록, Tunnel 토큰 Secret |
 
 자동화는 단계 안에서만 돕니다. 물리 호스트 브리지, plan 검토, CNI 설치, 백업, VM·Node 제거는 자동화하지 않았고, 실패한 VM을 자동으로 reset하거나 다시 가입시키지도 않습니다. Terraform과 Ansible은 Argo CD 추적 밖이며, 실행 방법과 안전장치는 [terraform/README.md](terraform/README.md)와 [ansible/README.md](ansible/README.md)에 있습니다.
 
@@ -57,7 +57,7 @@ VM 노드는 Terraform(HCL), Ansible Playbook, YAML 선언을 조합해 만듭�
 | `cloudflared` | `infrastructure/cloudflared` | 자동 동기화 · prune · self-heal | Tunnel Connector (`cloudflare` 네임스페이스) |
 | `calico-network` | `infrastructure/calico` | self-heal · prune 끔 · server-side apply | `Installation/default`의 노드 주소 탐지 |
 
-Git 소스의 `targetRevision`은 모두 `main`이고, Traefik의 Helm chart 소스는 `42.3.1`로 고정되어 있습니다. 이 저장소에는 Application 정의를 자동 동기화하는 루트 Application이 없으므로, 정의를 바꾸면 `kubectl apply`로 직접 적용합니다.
+Git 소스의 `targetRevision`은 모두 `main`이고, Traefik의 Helm chart 소스는 `42.3.1`로 고정되어 있습니다. Application 정의(`argocd/apps/`)는 App of Apps 방식의 `root` Application이 `main`에서 동기화하므로, 정의를 추가·수정·삭제할 때는 PR을 `main`에 병합합니다. `root` 자신의 정의(`argocd/bootstrap/root.yaml`)는 동기화 대상이 아니라서 바꾸면 `kubectl apply`로 직접 적용합니다. 설치와 도입 절차는 「최초 연결 순서」의 `root` Application 등록을 따릅니다.
 
 ## 🌐 트래픽 흐름
 
@@ -88,6 +88,30 @@ kubectl rollout status deployment/argocd-server -n argocd --timeout=5m
 
 Argo CD 서비스는 기본 ClusterIP로 유지합니다. 저장소가 비공개라면 Argo CD에 GitHub read-only 저장소 인증을 별도로 등록해야 합니다.
 
+### `root` Application 등록 (App of Apps)
+
+`root`는 `argocd/apps/`의 Application 정의를 `main`에서 동기화하는 Application입니다. Argo CD 설치 직후 한 번 직접 등록하고(bootstrap), 이후 Application 추가·수정·삭제는 PR로만 합니다. `root.yaml`은 `root`가 동기화하는 경로 밖에 있어 `root`가 자기 자신을 관리하거나 prune하지 않습니다. 기존 Application에는 `resources-finalizer`가 없으므로 YAML을 지워도 배포된 리소스(Calico 등)는 남습니다.
+
+새 클러스터는 등록 시점이 정해진 `calico-network`와 `cloudflared`를 제외한 `root-staged.yaml`로 시작합니다. 제외 문법(`directory.exclude`)과 기본 polling 간격은 Argo CD 공식 문서로 확인하지 않았습니다.
+
+```bash
+kubectl apply -f argocd/bootstrap/root-staged.yaml
+```
+
+Calico 패치와 확인이 끝났거나 공개 전환 직전이 되면 제외 없는 `root.yaml`을 다시 적용합니다. 두 Application을 한꺼번에 등록하는 시점이면 한 번만 적용하면 됩니다.
+
+```bash
+kubectl apply -f argocd/bootstrap/root.yaml
+```
+
+이미 Application 네 개를 직접 등록해 둔 클러스터에는 `automated` 없이 먼저 적용해 차이를 확인한 뒤 켭니다. 같은 이름의 Application을 `root`가 인수할 때 OutOfSync가 생기는지는 아직 확인하지 않았습니다.
+
+```bash
+sed '/^  syncPolicy:/,$d' argocd/bootstrap/root.yaml | kubectl apply -f -
+argocd app diff root
+kubectl apply -f argocd/bootstrap/root.yaml
+```
+
 ### 2. Cloudflare Tunnel 사용
 
 Cloudflare Dashboard의 `Networking → Tunnels`에 원격 관리 Tunnel `homeServer-tunnel`을 생성했습니다. Connector 두 개가 Kubernetes에서 실행 중이며 Cloudflare에 연결된 상태입니다. 토큰은 `cloudflare` 네임스페이스의 `cloudflared-token` Secret에만 저장하고 Git에는 넣지 않습니다. Docker 안내 명령은 로컬에서 실행하지 않습니다.
@@ -96,10 +120,9 @@ Cloudflare Dashboard의 `Networking → Tunnels`에 원격 관리 Tunnel `homeSe
 
 Argo CD Application은 공식 Helm chart `42.3.1`을 사용하고, 설정값은 이 저장소의 `infrastructure/traefik/values.yaml`에서 읽습니다. chart 리소스 자체는 Helm chart에서 렌더링되며 이 저장소에는 chart 설정 override만 둡니다. Service는 `ClusterIP`로 유지합니다.
 
-기존 Traefik Application을 inline `helm.values`에서 Git의 values 파일을 읽는 multi-source 방식으로 바꾸려면, Git 변경을 `main`에 반영한 뒤 Application 정의를 한 번 적용합니다. 이 저장소에는 Application 정의를 자동 동기화하는 루트 Application이 없으므로 이 단계가 필요합니다. 그 다음부터 `values.yaml` 변경은 Argo CD가 감지해 동기화합니다.
+Traefik Application 정의는 `argocd/apps/traefik.yaml`이며 `root`가 동기화합니다. 정의와 `values.yaml` 변경은 `main`에 병합하면 Argo CD가 감지해 동기화합니다.
 
 ```bash
-kubectl apply -f argocd/traefik.yaml
 kubectl rollout status deployment/traefik -n traefik --timeout=5m
 kubectl get ingressclass
 kubectl get svc -n traefik
@@ -143,14 +166,9 @@ Kubernetes Secret은 기본적으로 etcd에서 암호화되지 않을 수 있�
 
 ### 6. 앱을 Argo CD에 등록
 
-저장소 변경 사항을 `main`에 반영한 다음 `kubectl`이 설정된 터미널에서 새 Connector Application을 등록합니다. 웹 앱 Application이 아직 등록되지 않았다면 함께 적용합니다.
+Application 정의는 `argocd/apps/`에 있고 `root`가 동기화합니다. 저장소 변경 사항을 `main`에 반영하면 Connector와 웹 앱 Application이 생깁니다. 재구축 중이라 `root-staged.yaml`로 `cloudflared`를 제외했다면, 공개 전환 직전에 `kubectl`이 설정된 터미널에서 제외를 풉니다(아래 「`root` Application 등록」).
 
-```bash
-kubectl apply -f argocd/cloudflared.yaml
-kubectl apply -f argocd/self-Intruduction.yaml
-```
-
-세 Application(Traefik, Connector, 웹 앱)은 자동 동기화됩니다. Git source를 organization 저장소로 바꾼 Application 정의는 이 저장소에서 자동 관리되지 않으므로, 변경을 `main`에 반영한 뒤 `kubectl apply -f argocd/traefik.yaml -f argocd/cloudflared.yaml -f argocd/self-Intruduction.yaml`로 기존 Application을 갱신하고 Argo CD의 새 저장소 접근 권한을 확인해야 합니다. Connector Deployment는 `cloudflare` 네임스페이스의 Secret을 읽고 `cloudflare/cloudflared:2026.10.7`을 2개 고정 replica로 실행합니다. `/ready` probe가 Cloudflare 연결 상태를 확인하며, 자동 스케일링은 사용하지 않습니다.
+세 Application(Traefik, Connector, 웹 앱)은 자동 동기화됩니다. Git source를 바꾼 Application 정의도 `main`에 병합하면 `root`가 반영하며, Argo CD의 새 저장소 접근 권한은 확인해야 합니다. Connector Deployment는 `cloudflare` 네임스페이스의 Secret을 읽고 `cloudflare/cloudflared:2026.10.7`을 2개 고정 replica로 실행합니다. `/ready` probe가 Cloudflare 연결 상태를 확인하며, 자동 스케일링은 사용하지 않습니다.
 
 ### 7. 공개 호스트 연결
 
@@ -173,13 +191,12 @@ Tigera Operator와 Calico CRD의 최초 설치는 클러스터 bootstrap 단계�
 
 `bgp: Disabled`도 함께 선언합니다. 필드 소유권이 Argo CD로 넘어갈 때 이 값이 없으면 VXLAN만 쓰는 클러스터에서 BGP가 켜졌습니다(PR #24).
 
-변경을 `main`에 반영하고 실제 노드의 유선 주소·연결·복구 경로를 확인한 뒤에만 Application을 등록합니다. Tigera Operator가 만든 `Installation`은 `firstFound: true`를 소유하므로, 새 CIDR만 server-side apply하면 `firstFound`가 남고 `false`를 선언해도 필드 소유권 충돌이 발생합니다. 그래서 Application을 등록하기 **전에 한 번** 아래 명령으로 두 값을 함께 변경하고 상태를 확인한 뒤 `kubectl apply -f argocd/calico.yaml`로 Application을 등록합니다. VM 클러스터는 이 순서로 구성했습니다. 패치하는 순간 네트워크가 바뀔 수 있으므로 복구 경로를 확보해야 합니다.
+변경을 `main`에 반영하고 실제 노드의 유선 주소·연결·복구 경로를 확인한 뒤에만 Application을 등록합니다. Tigera Operator가 만든 `Installation`은 `firstFound: true`를 소유하므로, 새 CIDR만 server-side apply하면 `firstFound`가 남고 `false`를 선언해도 필드 소유권 충돌이 발생합니다. 그래서 Application을 등록하기 **전에 한 번** 아래 명령으로 두 값을 함께 변경하고 상태를 확인한 뒤 `root`의 `calico.yaml` 제외를 풀어(아래 「`root` Application 등록」) Application을 등록합니다. VM 클러스터는 이 순서로 구성했습니다. 패치하는 순간 네트워크가 바뀔 수 있으므로 복구 경로를 확보해야 합니다.
 
 ```bash
 kubectl patch installation default --type=merge -p \
   '{"spec":{"calicoNetwork":{"nodeAddressAutodetectionV4":{"firstFound":false,"cidrs":["192.168.10.0/24"]}}}}'
 kubectl get installation default -o jsonpath='{.spec.calicoNetwork.nodeAddressAutodetectionV4}'
-kubectl apply -f argocd/calico.yaml
 ```
 
 Application 등록 후 `main`의 설정 변경은 자동 반영되고 클러스터에서 수동 수정한 값은 self-heal로 되돌아갑니다. CNI 삭제를 방지하기 위해 자동 prune은 끄고 `Installation/default`에도 prune 방지 옵션을 둡니다. 등록 전에 이미 적용된 값을 Argo CD가 채택했는지 확인하고, Calico 노드 주소·`calico-node` 상태 및 노드 간 Pod 통신을 검증합니다.
@@ -212,10 +229,14 @@ Cloudflare Tunnel을 통한 외부 요청은 Cloudflare에서 HTTPS로 받고, T
 
 ```text
 argocd/
-├── self-Intruduction.yaml       # 웹 앱 Argo CD Application
-├── traefik.yaml                  # Traefik Helm chart Argo CD Application
-├── cloudflared.yaml             # Tunnel Connector Argo CD Application
-└── calico.yaml                  # Calico 주소 탐지 Argo CD Application (자동 동기화)
+├── bootstrap/                    # root 정의. root가 동기화하지 않고 kubectl apply로 직접 적용
+│   ├── root.yaml                 # App of Apps root Application (argocd/apps/ 동기화)
+│   └── root-staged.yaml          # 재구축용 root (calico·cloudflared 제외)
+└── apps/                         # root가 동기화하는 Application 정의
+    ├── self-Intruduction.yaml    # 웹 앱 Argo CD Application
+    ├── traefik.yaml              # Traefik Helm chart Argo CD Application
+    ├── cloudflared.yaml          # Tunnel Connector Argo CD Application
+    └── calico.yaml               # Calico 주소 탐지 Argo CD Application (자동 동기화)
 apps/self-Intruduction/
 ├── deployment.yaml               # 웹 앱 Deployment
 ├── service.yaml                  # 내부 ClusterIP Service
@@ -243,8 +264,8 @@ VM 노드 이전(기록은 이슈 #23)은 완료되어 이전 물리 클러스�
 | 호스트 브리지, VM 준비, `kubeadm init`/`join` | `ansible/` | Docker Compose Controller에서 실행. 순서와 안전장치는 [ansible/README.md](ansible/README.md) |
 | VM 생성 | `terraform/` | libvirt VM 4대 정의. 사용법은 [terraform/README.md](terraform/README.md) |
 | Calico | Control Plane VM | 자동화 밖의 수동 설치(Tigera Operator). 이후 `calico-network` Application이 주소 탐지 설정을 관리 |
-| 앱·Ingress | 이 저장소의 `argocd/`, `apps/`, `infrastructure/` | Argo CD Application으로 등록 |
-| Tunnel Connector | `infrastructure/cloudflared` | 토큰 Secret은 수동 생성 후 Application 등록 |
+| 앱·Ingress | 이 저장소의 `argocd/`, `apps/`, `infrastructure/` | `root` Application이 `argocd/apps/`의 Application을 등록 |
+| Tunnel Connector | `infrastructure/cloudflared` | 토큰 Secret은 수동 생성 후 `root`의 `cloudflared.yaml` 제외 해제 |
 
 위의 Calico 유선 주소 탐지 설정(`infrastructure/calico/`)은 VM 클러스터에 적용되어 있습니다. 이 클러스터에는 Control Plane이 1대뿐이고 etcd 스냅샷 자동화가 없으므로, Control Plane 장애에 대비한 백업은 아직 수동입니다.
 
