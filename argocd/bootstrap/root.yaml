@@ -1,0 +1,20 @@
+# App of Apps root. 이 파일은 root가 동기화하는 argocd/apps/ 밖에 두며,
+# 클러스터에 직접 kubectl apply 한다 (bootstrap).
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: root
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/HomeServer-PaaS/homeServer-gitOps.git
+    targetRevision: main
+    path: argocd/apps
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: argocd
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
