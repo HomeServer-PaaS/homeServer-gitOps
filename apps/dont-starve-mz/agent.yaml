@@ -1,0 +1,26 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: crawler-agent
+  namespace: dont-starve-mz
+  labels:
+    app: crawler-agent
+spec:
+  replicas: 0
+  selector:
+    matchLabels:
+      app: crawler-agent
+  template:
+    metadata:
+      labels:
+        app: crawler-agent
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: crawler-agent
+          image: ghcr.io/homeserver-paas/dont-starve-mz-crawling-agent

@@ -15,7 +15,7 @@ Argo CD로 자기소개 웹 앱, Traefik Ingress Controller, Cloudflare Tunnel C
 | 목적 | 자기소개 웹 앱, Traefik Ingress Controller, Cloudflare Tunnel Connector 및 Calico 네트워크 설정 관리 |
 | 실행 위치 | 홈서버 VM Kubernetes 클러스터의 Argo CD |
 | 노드 | Control Plane VM 1대 + Worker VM 3대 (Terraform으로 생성, Ansible로 구성) |
-| 관리 대상 | Argo CD Application 4개 (`self-introduction`, `traefik`, `cloudflared`, `calico-network`) |
+| 관리 대상 | 핵심 Argo CD Applications와 앱별 GitOps PR로 추가되는 workload |
 | 고정 버전 | Argo CD `v3.6.1` · Traefik Helm chart `42.3.1` · cloudflared `2026.10.7` (2 replica) |
 | 관리하지 않는 것 | Cloudflare Dashboard의 Tunnel·Published Application 설정, Tunnel 토큰 Secret |
 
@@ -48,7 +48,7 @@ VM 노드는 Terraform(HCL), Ansible Playbook, YAML 선언을 조합해 만듭�
 
 ## 🔄 동기화 구조
 
-![homeServer-gitOps의 main 브랜치를 읽은 Argo CD가 4개 Application을 클러스터에 적용하는 구조](docs/images/02-gitops-sync.png)
+![homeServer-gitOps의 main 브랜치를 읽은 Argo CD가 Applications를 클러스터에 적용하는 구조](docs/images/02-gitops-sync.png)
 
 | Application | 경로 | 동기화 정책 | 배포 대상 |
 |---|---|---|---|
@@ -56,6 +56,9 @@ VM 노드는 Terraform(HCL), Ansible Playbook, YAML 선언을 조합해 만듭�
 | `traefik` | Helm chart `42.3.1` + `infrastructure/traefik/values.yaml` | 자동 동기화 · prune · self-heal | Traefik (`traefik` 네임스페이스) |
 | `cloudflared` | `infrastructure/cloudflared` | 자동 동기화 · prune · self-heal | Tunnel Connector (`cloudflare` 네임스페이스) |
 | `calico-network` | `infrastructure/calico` | self-heal · prune 끔 · server-side apply | `Installation/default`의 노드 주소 탐지 |
+
+표에는 핵심 인프라 Application을 적었습니다.
+앱 workload Application은 게시된 image identity를 포함하는 앱별 GitOps PR로 추가할 수 있습니다.
 
 Git 소스의 `targetRevision`은 모두 `main`이고, Traefik의 Helm chart 소스는 `42.3.1`로 고정되어 있습니다. Application 정의(`argocd/apps/`)는 App of Apps 방식의 `root` Application이 `main`에서 동기화하므로, 정의를 추가·수정·삭제할 때는 PR을 `main`에 병합합니다. `root` 자신의 정의(`argocd/bootstrap/root.yaml`)는 동기화 대상이 아니라서 바꾸면 `kubectl apply`로 직접 적용합니다. 설치와 도입 절차는 「최초 연결 순서」의 `root` Application 등록을 따릅니다.
 
