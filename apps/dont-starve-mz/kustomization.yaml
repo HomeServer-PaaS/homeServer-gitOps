@@ -1,0 +1,22 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: dont-starve-mz
+resources:
+  - api.yaml
+  - web.yaml
+configMapGenerator:
+  - name: dont-starve-mz-config
+    literals:
+      - POSTGRES_HOST=postgres
+      - POSTGRES_PORT=5432
+      - POSTGRES_DB=guljima_mz_portal
+      - POSTGRES_USER=portal_runtime
+      - DEMO_AUTH_ENABLED=false
+      - APP_COOKIE_SECURE=true
+images:
+  - name: ghcr.io/homeserver-paas/dont-starve-mz-api
+    newTag: 1abbf09
+    digest: sha256:ce423fe052a14bfd66d862d2b6995d0a9be1d2a3b8fac71bb9bf1889dd6f0f67
+  - name: ghcr.io/homeserver-paas/dont-starve-mz-web
+    newTag: 1abbf09
+    digest: sha256:fa24c33accdccee8a229f410c3c45c6e433244dee67b84996aa1c82975b5c03d
