@@ -4,6 +4,7 @@ namespace: dont-starve-mz
 resources:
   - api.yaml
   - web.yaml
+  - agent.yaml
 configMapGenerator:
   - name: dont-starve-mz-config
     literals:
@@ -20,3 +21,5 @@ images:
   - name: ghcr.io/homeserver-paas/dont-starve-mz-web
     newTag: 1abbf09
     digest: sha256:fa24c33accdccee8a229f410c3c45c6e433244dee67b84996aa1c82975b5c03d
+  - name: ghcr.io/homeserver-paas/dont-starve-mz-crawling-agent
+    newTag: pending

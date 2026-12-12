@@ -10,7 +10,7 @@ jobs:
   head-is-dev:
     runs-on: ubuntu-latest
     steps:
-      - name: Require dev or the scoped app image bot as the head branch
+      - name: Require dev or a scoped app image bot as the head branch
         env:
           BASE_REF: ${{ github.base_ref }}
           HEAD_REF: ${{ github.head_ref }}
@@ -28,7 +28,8 @@ jobs:
             echo "OK: head is dev"
             exit 0
           fi
-          if [ "$HEAD_REF" != "chore/dont-starve-mz-image-update" ] || \
+          if { [ "$HEAD_REF" != "chore/dont-starve-mz-image-update" ] && \
+               [ "$HEAD_REF" != "chore/dont-starve-mz-agent-image-update" ]; } || \
              [ "$HEAD_REPO" != "$GITHUB_REPOSITORY" ] || \
              [ "$AUTHOR_TYPE" != "Bot" ]; then
             echo "::error::main PRs must come from dev or the same-repository app image bot branch."
