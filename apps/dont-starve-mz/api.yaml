@@ -36,6 +36,16 @@ spec:
                 secretKeyRef:
                   name: dont-starve-mz-app-secrets
                   key: POSTGRES_PASSWORD
+            - name: FLYWAY_USER
+              valueFrom:
+                secretKeyRef:
+                  name: dont-starve-mz-app-secrets
+                  key: FLYWAY_USER
+            - name: FLYWAY_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: dont-starve-mz-app-secrets
+                  key: FLYWAY_PASSWORD
             - name: JWT_SECRET
               valueFrom:
                 secretKeyRef:
