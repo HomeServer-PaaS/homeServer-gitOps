@@ -1,0 +1,48 @@
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: crawler-agent
+  namespace: dont-starve-mz
+  labels:
+    app: crawler-agent
+spec:
+  schedule: "0 */6 * * *"
+  timeZone: Etc/UTC
+  suspend: true
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 3600
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 1
+  jobTemplate:
+    metadata:
+      labels:
+        app: crawler-agent
+    spec:
+      activeDeadlineSeconds: 300
+      backoffLimit: 2
+      ttlSecondsAfterFinished: 86400
+      template:
+        metadata:
+          labels:
+            app: crawler-agent
+        spec:
+          automountServiceAccountToken: false
+          restartPolicy: Never
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: crawler-agent
+              image: ghcr.io/homeserver-paas/dont-starve-mz-crawling-agent
+              args:
+                - --save-local
+                - --source
+                - korea-policy-news
+              env:
+                - name: POSTGRES_DATABASE_URL
+                  valueFrom:
+                    secretKeyRef:
+                      name: dont-starve-mz-crawler-db
+                      key: POSTGRES_DATABASE_URL
