@@ -46,3 +46,5 @@ spec:
                     secretKeyRef:
                       name: dont-starve-mz-crawler-db
                       key: POSTGRES_DATABASE_URL
+                - name: CRAWLER_PUBLISH_CONTENT
+                  value: "true"
