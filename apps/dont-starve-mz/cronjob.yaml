@@ -6,7 +6,7 @@ metadata:
   labels:
     app: crawler-agent
 spec:
-  schedule: "0 */6 * * *"
+  schedule: "0 3,15 * * *"
   timeZone: Etc/UTC
   suspend: false
   concurrencyPolicy: Forbid
@@ -39,7 +39,7 @@ spec:
               args:
                 - --save-local
                 - --source
-                - korea-policy-news
+                - private-sites
               env:
                 - name: POSTGRES_DATABASE_URL
                   valueFrom:
