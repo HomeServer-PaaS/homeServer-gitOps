@@ -22,5 +22,5 @@ images:
     newTag: a908ea3
     digest: sha256:3e0e036872ec1ab2016008d9dae3d20fdb07cae36aa53728af18d3843395fac2
   - name: ghcr.io/homeserver-paas/dont-starve-mz-crawling-agent
-    newTag: dfbb103
-    digest: sha256:e61a490484c7307cf535fb6df8cb9e4684d7da3fbc93ddf91ee9af9815f3505a
+    newTag: 00b6938
+    digest: sha256:34287c6144efa57ecb7d1ad454e6927a7aa2b295523686640ac687267193e76d
