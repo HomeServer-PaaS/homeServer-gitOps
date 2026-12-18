@@ -16,11 +16,11 @@ configMapGenerator:
       - APP_COOKIE_SECURE=true
 images:
   - name: ghcr.io/homeserver-paas/dont-starve-mz-api
-    newTag: 1abbf09
-    digest: sha256:ce423fe052a14bfd66d862d2b6995d0a9be1d2a3b8fac71bb9bf1889dd6f0f67
+    newTag: a908ea3
+    digest: sha256:2bc38599f056318418fc7abce7659daf70edc5a76598334002006bbe181f3200
   - name: ghcr.io/homeserver-paas/dont-starve-mz-web
-    newTag: 1abbf09
-    digest: sha256:fa24c33accdccee8a229f410c3c45c6e433244dee67b84996aa1c82975b5c03d
+    newTag: a908ea3
+    digest: sha256:3e0e036872ec1ab2016008d9dae3d20fdb07cae36aa53728af18d3843395fac2
   - name: ghcr.io/homeserver-paas/dont-starve-mz-crawling-agent
-    newTag: caa1a5c
-    digest: sha256:616c66326b408939401e837530fd47d6ecf781cc6a0b403e3d7795f2ea7a1b1c
+    newTag: d0cd1b7
+    digest: sha256:c435bf6d64882c8ca04404266729c7382ad0bba5f9656a2c25d6ba65cd34a372
