@@ -37,7 +37,7 @@ spec:
             - name: crawler-agent
               image: ghcr.io/homeserver-paas/dont-starve-mz-crawling-agent
               args:
-                - --save-local
+                - --ai-enrich
                 - --source
                 - private-sites
               env:
@@ -46,5 +46,12 @@ spec:
                     secretKeyRef:
                       name: dont-starve-mz-crawler-db
                       key: POSTGRES_DATABASE_URL
-                - name: CRAWLER_PUBLISH_CONTENT
+                - name: LLM_API_KEY
+                  valueFrom:
+                    secretKeyRef:
+                      name: dont-starve-mz-crawler-ai
+                      key: LLM_API_KEY
+                - name: CRAWLER_AI_EXTRACTION_ENABLED
+                  value: "true"
+                - name: CRAWLER_AI_PUBLISH_ENABLED
                   value: "true"
