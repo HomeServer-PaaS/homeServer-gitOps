@@ -30,6 +30,8 @@ variable "vms" {
     ip                   = string
     target_control_plane = optional(string)
     generation           = optional(number, 1)
+    longhorn_disk        = optional(string)
+    var_disk             = optional(string)
   }))
 }
 
