@@ -48,10 +48,11 @@ terraform output -raw ansible_inventory > ../ansible/inventory/production/vms.ym
 
   ```bash
   curl -LO https://cloud-images.ubuntu.com/noble/current/noble-server-cloudimg-amd64.img
-  qemu-img convert -O qcow2 noble-server-cloudimg-amd64.img noble-30g.qcow2
-  qemu-img resize noble-30g.qcow2 30G
+  qemu-img convert -O qcow2 noble-server-cloudimg-amd64.img noble-20g.qcow2
+  qemu-img resize noble-20g.qcow2 20G
   ```
 
+- Optional per-VM block disks: `longhorn_disk` is attached as `vdb` (serial `longhorn`, for Longhorn data) and `var_disk` as `vdc` (serial `var`, for `/var`). Both are host LVM devices such as `/dev/ubuntu-vg/lv-wk-01-longhorn`. Inside the VM they appear as `/dev/disk/by-id/virtio-longhorn` and `/dev/disk/by-id/virtio-var`. They hold no filesystem until the VM formats them. Do not attach them by hand with `virsh attach-disk`, because the next apply may remove them.
 - The image is uploaded to each host over SSH once per VM, so the first apply takes time.
 - `pool_path` should be under `/var/lib/libvirt/images/` on Ubuntu hosts. Terraform creates the directory with the pool.
 - Pool permissions cannot be changed in place by the provider. Changing them re-creates the pool resources.
