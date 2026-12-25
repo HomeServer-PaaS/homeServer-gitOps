@@ -15,7 +15,7 @@ Argo CD로 자기소개 웹 앱, Traefik Ingress Controller, Cloudflare Tunnel C
 | 목적 | 자기소개 웹 앱, Traefik Ingress Controller, Cloudflare Tunnel Connector 및 Calico 네트워크 설정 관리 |
 | 실행 위치 | 홈서버 VM Kubernetes 클러스터의 Argo CD |
 | 노드 | Control Plane VM 1대 + Worker VM 3대 (Terraform으로 생성, Ansible로 구성) |
-| 관리 대상 | 핵심 Argo CD Applications와 앱별 GitOps PR로 추가되는 workload |
+| 관리 대상 | 핵심 Argo CD Applications(Longhorn 저장소 포함)와 앱별 GitOps PR로 추가되는 workload |
 | 고정 버전 | Argo CD `v3.6.1` · Traefik Helm chart `42.3.1` · cloudflared `2026.10.7` (2 replica) |
 | 관리하지 않는 것 | Cloudflare Dashboard의 Tunnel·Published Application 설정, Tunnel 토큰 Secret |
 
@@ -45,6 +45,39 @@ VM 노드는 Terraform(HCL), Ansible Playbook, YAML 선언을 조합해 만듭�
 | ④ 클러스터 내용 | Argo CD (`argocd/`, `apps/`, `infrastructure/`) | `root` Application을 등록하면 `argocd/apps/`의 Application과 `main`의 YAML을 자동 동기화 | Calico 수동 설치(init 후, Worker 가입 전), `root` 등록, Tunnel 토큰 Secret |
 
 자동화는 단계 안에서만 돕니다. 물리 호스트 브리지, plan 검토, CNI 설치, 백업, VM·Node 제거는 자동화하지 않았고, 실패한 VM을 자동으로 reset하거나 다시 가입시키지도 않습니다. Terraform과 Ansible은 Argo CD 추적 밖이며, 실행 방법과 안전장치는 [terraform/README.md](terraform/README.md)와 [ansible/README.md](ansible/README.md)에 있습니다.
+
+## 💾 저장소 구성 (호스트 LVM → VM → Longhorn → PV)
+
+### 호스트 LVM과 VM 디스크
+
+![호스트의 LVM 논리 볼륨을 VM의 블록 디스크로 붙이는 구조](docs/images/04-storage-lvm-vm.png)
+
+두 호스트 모두 볼륨 그룹 `ubuntu-vg` 하나에서 논리 볼륨(LV)을 나눠 씁니다.
+
+| LV | 크기 | 용도 |
+|---|---|---|
+| `ubuntu-lv` | 50G | 호스트 루트 |
+| `lv-vm-os` | 50G | VM OS 디스크 파일(qcow2) 보관 |
+| `lv-<VM>-longhorn` | 150G | VM의 Longhorn 데이터 디스크 (`wk-01`~`wk-03`) |
+| `lv-<VM>-var` | 20G | VM의 `/var` 디스크 (`cp-01`, `wk-01`~`wk-03`) |
+
+- OS 디스크(`vda`, 20G)는 `lv-vm-os` 안의 qcow2 파일입니다.
+- Longhorn·`/var` LV는 파일 없이 raw 블록 장치로 VM에 붙습니다(`vdb`, `vdc`). Terraform의 `longhorn_disk`, `var_disk` 입력에 장치 경로를 적습니다.
+- VM 안에서 `vdb`는 ext4로 `/mnt/longhorn`에, `vdc`는 ext4로 `/var`에 마운트됩니다.
+- 남은 VG 여유는 `home-server` 약 488G, `home-server2` 약 184G입니다. 용량을 늘릴 때 이 여유에서 LV를 만들거나 키웁니다.
+
+### Longhorn이 PV를 만드는 흐름
+
+![PVC 요청부터 PV 생성, 복제본 배치, Pod 마운트까지의 Longhorn 흐름](docs/images/05-storage-pv-flow.png)
+
+1. PVC가 `storageClassName: longhorn-db`를 지정합니다.
+2. Longhorn CSI provisioner가 PVC를 감지해 Longhorn 볼륨을 만듭니다.
+3. PV가 자동 생성되어 PVC와 묶입니다.
+4. Pod가 PVC 이름으로 볼륨을 참조합니다.
+5. 복제본 2개가 서로 다른 호스트(zone)의 `/mnt/longhorn`에 놓입니다. `cp-01`에는 Longhorn 디스크가 없습니다.
+6. Pod가 뜬 노드에서 engine이 `/dev/longhorn/pvc-…` 장치로 볼륨을 붙이고 Pod에 마운트합니다.
+
+`longhorn-db`는 `reclaimPolicy: Retain`이라 PVC를 지워도 PV와 데이터가 남습니다.
 
 ## 🔄 동기화 구조
 
@@ -239,7 +272,9 @@ argocd/
     ├── self-Intruduction.yaml    # 웹 앱 Argo CD Application
     ├── traefik.yaml              # Traefik Helm chart Argo CD Application
     ├── cloudflared.yaml          # Tunnel Connector Argo CD Application
-    └── calico.yaml               # Calico 주소 탐지 Argo CD Application (자동 동기화)
+    ├── calico.yaml               # Calico 주소 탐지 Argo CD Application (자동 동기화)
+    ├── longhorn.yaml             # Longhorn Helm chart Argo CD Application
+    └── longhorn-storageclass.yaml # DB용 StorageClass Application
 apps/self-Intruduction/
 ├── deployment.yaml               # 웹 앱 Deployment
 ├── service.yaml                  # 내부 ClusterIP Service
@@ -250,6 +285,10 @@ infrastructure/
 │   └── deployment.yaml            # 원격 관리 Tunnel Connector
 ├── traefik/
 │   └── values.yaml                # Traefik Helm chart 설정
+├── longhorn/
+│   └── values.yaml                # Longhorn Helm chart 설정
+├── longhorn-storageclass/
+│   └── storageclass-longhorn-db.yaml # StorageClass longhorn-db (복제본 2, Retain)
 └── calico/
     ├── kustomization.yaml
     └── wired-network.yaml         # 기존 Installation/default의 유선 주소 탐지
