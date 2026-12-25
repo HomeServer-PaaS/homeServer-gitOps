@@ -123,37 +123,79 @@ resource "libvirt_domain" "this" {
   }
 
   devices = {
-    disks = [
-      {
-        driver = {
-          type = "qcow2"
-        }
-        source = {
-          file = {
-            file = libvirt_volume.disk[each.key].path
+    disks = concat(
+      [
+        {
+          driver = {
+            type = "qcow2"
           }
-        }
-        target = {
-          dev = "vda"
-          bus = "virtio"
-        }
-      },
-      {
-        device = "cdrom"
-        driver = {
-          type = "raw"
-        }
-        source = {
-          file = {
-            file = libvirt_volume.cidata[each.key].path
+          source = {
+            file = {
+              file = libvirt_volume.disk[each.key].path
+            }
           }
+          target = {
+            dev = "vda"
+            bus = "virtio"
+          }
+        },
+        {
+          device = "cdrom"
+          driver = {
+            type = "raw"
+          }
+          source = {
+            file = {
+              file = libvirt_volume.cidata[each.key].path
+            }
+          }
+          target = {
+            dev = "sda"
+            bus = "sata"
+          }
+        },
+      ],
+      [
+        for dev in compact([each.value.longhorn_disk]) : {
+          driver = {
+            name  = "qemu"
+            type  = "raw"
+            cache = "none"
+            io    = "native"
+          }
+          source = {
+            block = {
+              dev = dev
+            }
+          }
+          target = {
+            dev = "vdb"
+            bus = "virtio"
+          }
+          serial = "longhorn"
         }
-        target = {
-          dev = "sda"
-          bus = "sata"
+      ],
+      [
+        for dev in compact([each.value.var_disk]) : {
+          driver = {
+            name  = "qemu"
+            type  = "raw"
+            cache = "none"
+            io    = "native"
+          }
+          source = {
+            block = {
+              dev = dev
+            }
+          }
+          target = {
+            dev = "vdc"
+            bus = "virtio"
+          }
+          serial = "var"
         }
-      },
-    ]
+      ],
+    )
 
     interfaces = [
       {
