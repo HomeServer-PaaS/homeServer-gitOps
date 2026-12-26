@@ -101,6 +101,40 @@ kubectl annotate node wk-04 \
 kubectl label node wk-04 node.longhorn.io/create-default-disk=config
 ```
 
+## 📈 관측성 (`monitoring`)
+
+`kube-prometheus-stack` 차트 `96.10.0`으로 Prometheus·Alertmanager·Grafana·kube-state-metrics·node-exporter를 배포합니다. 설정값은 `infrastructure/observability/kube-prometheus-stack/values.yaml`에 있습니다.
+
+| 구성 요소 | 위치 | 저장 |
+|---|---|---|
+| Prometheus·Alertmanager·Grafana·Operator·kube-state-metrics | `wk-04` | Prometheus만 `longhorn-observability` 10Gi (보관 7일) |
+| node-exporter | 모든 노드 (DaemonSet) | 없음 |
+
+Slack에는 `severity="critical"`이고 `notify="slack"` 라벨이 붙은 알림만 갑니다. 차트 기본 규칙과 `warning`은 Slack으로 보내지 않고 Prometheus `ALERTS` 시계열에만 남깁니다. controller-manager·scheduler·etcd·kube-proxy는 메트릭을 `127.0.0.1`에만 열기 때문에 수집하지 않습니다.
+
+Slack webhook URL과 Grafana 관리자 계정은 Git에 넣지 않고 Secret으로 직접 만듭니다. Alertmanager Pod는 `alertmanager-slack` Secret을 마운트하므로, Application을 처음 동기화하기 전에 두 Secret을 먼저 만듭니다.
+
+```bash
+kubectl create namespace monitoring --dry-run=client -o yaml | kubectl apply -f -
+# Slack Incoming webhook URL만 들어 있는 파일 (권한 600)
+kubectl create secret generic alertmanager-slack -n monitoring \
+  --from-file=url=<webhook URL 파일>
+read -rsp "Grafana admin password: " GRAFANA_PASSWORD
+echo
+printf '%s' "$GRAFANA_PASSWORD" | kubectl create secret generic grafana-admin -n monitoring \
+  --from-literal=admin-user=admin \
+  --from-file=admin-password=/dev/stdin
+unset GRAFANA_PASSWORD
+```
+
+관리 화면은 Ingress로 공개하지 않습니다. 클러스터에 접근할 수 있는 곳에서 `port-forward`로 엽니다.
+
+```bash
+kubectl -n monitoring port-forward svc/kube-prometheus-stack-grafana 3000:80
+kubectl -n monitoring port-forward svc/kube-prometheus-stack-prometheus 9090:9090
+kubectl -n monitoring port-forward svc/kube-prometheus-stack-alertmanager 9093:9093
+```
+
 ## 🔄 동기화 구조
 
 ![homeServer-gitOps의 main 브랜치를 읽은 Argo CD가 Applications를 클러스터에 적용하는 구조](docs/images/02-gitops-sync.png)
@@ -111,6 +145,7 @@ kubectl label node wk-04 node.longhorn.io/create-default-disk=config
 | `traefik` | Helm chart `42.3.1` + `infrastructure/traefik/values.yaml` | 자동 동기화 · prune · self-heal | Traefik (`traefik` 네임스페이스) |
 | `cloudflared` | `infrastructure/cloudflared` | 자동 동기화 · prune · self-heal | Tunnel Connector (`cloudflare` 네임스페이스) |
 | `calico-network` | `infrastructure/calico` | self-heal · prune 끔 · server-side apply | `Installation/default`의 노드 주소 탐지 |
+| `kube-prometheus-stack` | Helm chart `96.10.0` + `infrastructure/observability/kube-prometheus-stack/values.yaml` | 자동 동기화 · prune · self-heal · server-side apply | 메트릭·알림 (`monitoring` 네임스페이스) |
 
 표에는 핵심 인프라 Application을 적었습니다.
 앱 workload Application은 게시된 image identity를 포함하는 앱별 GitOps PR로 추가할 수 있습니다.
