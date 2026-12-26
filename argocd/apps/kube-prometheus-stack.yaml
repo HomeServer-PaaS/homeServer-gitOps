@@ -1,0 +1,28 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: kube-prometheus-stack
+  namespace: argocd
+spec:
+  project: default
+  sources:
+    - repoURL: https://prometheus-community.github.io/helm-charts
+      chart: kube-prometheus-stack
+      targetRevision: 96.10.0
+      helm:
+        valueFiles:
+          - $values/infrastructure/observability/kube-prometheus-stack/values.yaml
+    - repoURL: https://github.com/HomeServer-PaaS/homeServer-gitOps.git
+      targetRevision: main
+      ref: values
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: monitoring
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      # CRD가 커서 client-side apply의 last-applied 주석 크기 제한(256KiB)을 넘는다.
+      - ServerSideApply=true
