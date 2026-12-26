@@ -109,6 +109,9 @@ kubectl label node wk-04 node.longhorn.io/create-default-disk=config
 |---|---|---|
 | Prometheus·Alertmanager·Grafana·Operator·kube-state-metrics | `wk-04` | Prometheus만 `longhorn-observability` 10Gi (보관 7일) |
 | node-exporter | 모든 노드 (DaemonSet) | 없음 |
+| node-exporter (물리 호스트) | `home-server`, `home-server2` (Ubuntu 패키지, `ansible/playbooks/host-node-exporter.yml`) | 없음 |
+
+물리 호스트의 node-exporter는 유선 브리지(`br-wired`) 주소에서만 9100을 엽니다. Prometheus는 이 주소를 `prometheus-host-targets` Secret의 수집 설정으로 읽습니다. 수집 결과는 VM과 같은 `job="node-exporter"`로 모이고, 물리 호스트에는 `host_type="physical"` 라벨이 붙습니다.
 
 Slack에는 `severity="critical"`이고 `notify="slack"` 라벨이 붙은 알림만 갑니다. 차트 기본 규칙과 `warning`은 Slack으로 보내지 않고 Prometheus `ALERTS` 시계열에만 남깁니다. controller-manager·scheduler·etcd·kube-proxy는 메트릭을 `127.0.0.1`에만 열기 때문에 수집하지 않습니다.
 
@@ -138,6 +141,23 @@ printf '%s' "$GRAFANA_PASSWORD" | kubectl create secret generic grafana-admin -n
   --from-literal=admin-user=admin \
   --from-file=admin-password=/dev/stdin
 unset GRAFANA_PASSWORD
+```
+
+물리 호스트 수집 대상도 주소가 들어 있어 Git에 넣지 않습니다. `values.yaml`의 `additionalScrapeConfigsSecret`을 `main`에 반영하기 전에 Secret을 만듭니다.
+
+```bash
+cat > host-targets.yaml <<'EOF'
+- job_name: node-exporter
+  static_configs:
+    - targets: ["<home-server br-wired 주소>:9100"]
+      labels:
+        host_type: physical
+    - targets: ["<home-server2 br-wired 주소>:9100"]
+      labels:
+        host_type: physical
+EOF
+kubectl create secret generic prometheus-host-targets -n monitoring \
+  --from-file=host-targets.yaml
 ```
 
 관리 화면은 Ingress로 공개하지 않습니다. 클러스터에 접근할 수 있는 곳에서 `port-forward`로 엽니다.
