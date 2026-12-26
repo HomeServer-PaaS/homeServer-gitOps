@@ -1,0 +1,17 @@
+# 관측성 데이터(Prometheus·Loki) 전용 StorageClass.
+# 복제본은 observability 태그가 붙은 디스크(wk-04)에만 1개 둔다.
+# 데이터는 재생성 가능한 관측 데이터라 PVC 삭제 시 함께 지운다.
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: longhorn-observability
+provisioner: driver.longhorn.io
+allowVolumeExpansion: true
+reclaimPolicy: Delete
+volumeBindingMode: Immediate
+parameters:
+  numberOfReplicas: "1"
+  diskSelector: "observability"
+  staleReplicaTimeout: "2880"
+  fsType: "ext4"
+  dataLocality: "best-effort"
