@@ -112,6 +112,19 @@ kubectl label node wk-04 node.longhorn.io/create-default-disk=config
 
 Slack에는 `severity="critical"`이고 `notify="slack"` 라벨이 붙은 알림만 갑니다. 차트 기본 규칙과 `warning`은 Slack으로 보내지 않고 Prometheus `ALERTS` 시계열에만 남깁니다. controller-manager·scheduler·etcd·kube-proxy는 메트릭을 `127.0.0.1`에만 열기 때문에 수집하지 않습니다.
 
+직접 만든 알림 규칙은 `infrastructure/observability/rules/`에 있고 `observability-rules` Application이 동기화합니다. 이름은 차트 기본 규칙과 겹치지 않게 `HomeServer`로 시작합니다.
+
+| 알림 | 조건 | 지속 | 심각도 |
+|---|---|---|---|
+| `HomeServerNodeNotReady` | Node가 Ready가 아님 | 5분 | critical |
+| `HomeServerAPIServerDown` | 응답하는 API 서버 없음 | 2분 | critical |
+| `HomeServerPodRestarting` | 15분 안에 3회 이상 재시작 | 즉시 | critical |
+| `HomeServerDeploymentUnavailable`·`HomeServerStatefulSetUnavailable` | Ready Pod 없음 | 5분 | critical |
+| `HomeServerDiskSpaceLow` | 파일시스템 여유 10% 미만 | 15분 | warning |
+| `HomeServerMemoryPressure` | 메모리 사용 90% 초과 | 15분 | warning |
+
+Pod 알림 대상 네임스페이스는 `dont-starve-mz`, `self-introduction`, `argocd`, `traefik`, `cloudflare`, `monitoring`입니다.
+
 Slack webhook URL과 Grafana 관리자 계정은 Git에 넣지 않고 Secret으로 직접 만듭니다. Alertmanager Pod는 `alertmanager-slack` Secret을 마운트하므로, Application을 처음 동기화하기 전에 두 Secret을 먼저 만듭니다.
 
 ```bash
@@ -146,6 +159,7 @@ kubectl -n monitoring port-forward svc/kube-prometheus-stack-alertmanager 9093:9
 | `cloudflared` | `infrastructure/cloudflared` | 자동 동기화 · prune · self-heal | Tunnel Connector (`cloudflare` 네임스페이스) |
 | `calico-network` | `infrastructure/calico` | self-heal · prune 끔 · server-side apply | `Installation/default`의 노드 주소 탐지 |
 | `kube-prometheus-stack` | Helm chart `96.10.0` + `infrastructure/observability/kube-prometheus-stack/values.yaml` | 자동 동기화 · prune · self-heal · server-side apply | 메트릭·알림 (`monitoring` 네임스페이스) |
+| `observability-rules` | `infrastructure/observability/rules` | 자동 동기화 · prune · self-heal | 직접 만든 알림 규칙 (`monitoring` 네임스페이스) |
 
 표에는 핵심 인프라 Application을 적었습니다.
 앱 workload Application은 게시된 image identity를 포함하는 앱별 GitOps PR로 추가할 수 있습니다.
