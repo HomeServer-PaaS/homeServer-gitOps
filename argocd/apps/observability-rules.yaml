@@ -1,0 +1,28 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: observability-rules
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/HomeServer-PaaS/homeServer-gitOps.git
+    targetRevision: main
+    path: infrastructure/observability/rules
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: monitoring
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    # PrometheusRule CRD는 kube-prometheus-stack이 설치한다.
+    # CRD가 아직 없으면 dry-run을 건너뛰고, 실패하면 다시 시도한다.
+    syncOptions:
+      - SkipDryRunOnMissingResource=true
+    retry:
+      limit: 5
+      backoff:
+        duration: 30s
+        factor: 2
+        maxDuration: 5m
