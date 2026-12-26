@@ -1,0 +1,10 @@
+# Managed by Ansible (host-node-exporter role).
+# The listen address exists only after the wired bridge is up. Start after the network is online
+# and keep retrying instead of hitting the default start limit when the address appears late.
+[Unit]
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+RestartSec=10s

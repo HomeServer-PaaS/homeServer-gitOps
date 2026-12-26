@@ -1,0 +1,7 @@
+---
+# The exporter listens only on the wired bridge address (host_vars wired_address without the prefix).
+node_exporter_listen_address: "{{ (wired_address | default('')).split('/') | first }}"
+node_exporter_port: 9100
+# Source network allowed through ufw when ufw is active (the cluster VMs share the wired bridge subnet).
+node_exporter_allowed_subnet: "{{ bridge_wired_subnet | default('') }}"
+node_exporter_interface: "{{ bridge_name | default('') }}"
