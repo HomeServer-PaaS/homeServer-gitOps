@@ -1,0 +1,117 @@
+---
+- name: Require the wired bridge address, subnet and interface
+  ansible.builtin.assert:
+    that:
+      - node_exporter_listen_address | length > 0
+      - node_exporter_allowed_subnet | length > 0
+      - node_exporter_interface | length > 0
+    fail_msg: Set wired_address, bridge_wired_subnet and bridge_name in the host_vars of this host.
+
+- name: Check that the wired bridge already has the listen address
+  ansible.builtin.command:
+    argv: [ip, -4, -o, addr, show, dev, "{{ node_exporter_interface }}"]
+  register: node_exporter_bridge_addr
+  changed_when: false
+  failed_when: >-
+    node_exporter_bridge_addr.rc != 0 or
+    (' ' ~ node_exporter_listen_address ~ '/') not in node_exporter_bridge_addr.stdout
+
+# Write the arguments and the drop-in before the package exists. The package starts the service
+# right after installation, and without these files it would listen on every address.
+# The apt module keeps an existing /etc/default file (dpkg force-confold).
+- name: Write the exporter arguments
+  ansible.builtin.template:
+    src: prometheus-node-exporter.default.j2
+    dest: /etc/default/prometheus-node-exporter
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart prometheus-node-exporter
+
+- name: Create the systemd drop-in directory
+  ansible.builtin.file:
+    path: /etc/systemd/system/prometheus-node-exporter.service.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Write the systemd drop-in
+  ansible.builtin.template:
+    src: 10-homeserver.conf.j2
+    dest: /etc/systemd/system/prometheus-node-exporter.service.d/10-homeserver.conf
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart prometheus-node-exporter
+
+- name: Install the Ubuntu node-exporter package
+  ansible.builtin.apt:
+    name: prometheus-node-exporter
+    state: present
+    # Skip prometheus-node-exporter-collectors (extra textfile timers) and dbus.
+    install_recommends: false
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Determine whether the host firewall is active
+  ansible.builtin.command:
+    argv: [ufw, status]
+  register: node_exporter_ufw_status
+  changed_when: false
+
+# ufw skips a rule that already exists, so this task is safe to run again.
+- name: Allow the cluster VM subnet to reach the exporter on the wired bridge
+  ansible.builtin.command:
+    argv:
+      - ufw
+      - allow
+      - in
+      - "on"
+      - "{{ node_exporter_interface }}"
+      - proto
+      - tcp
+      - from
+      - "{{ node_exporter_allowed_subnet }}"
+      - to
+      - "{{ node_exporter_listen_address }}"
+      - port
+      - "{{ node_exporter_port | string }}"
+      - comment
+      - node-exporter from cluster VMs
+  register: node_exporter_ufw_rule
+  changed_when: "'Skipping' not in node_exporter_ufw_rule.stdout"
+  when: "'Status: active' in node_exporter_ufw_status.stdout"
+
+- name: Apply changed exporter settings
+  ansible.builtin.meta: flush_handlers
+
+- name: Enable and start the exporter
+  ansible.builtin.systemd_service:
+    name: prometheus-node-exporter
+    enabled: true
+    state: started
+
+- name: Check that the exporter answers on the wired bridge address
+  ansible.builtin.uri:
+    url: "http://{{ node_exporter_listen_address }}:{{ node_exporter_port }}/metrics"
+    method: GET
+  register: node_exporter_metrics
+  retries: 6
+  delay: 5
+  until: node_exporter_metrics.status == 200
+
+- name: Read the addresses the exporter listens on
+  ansible.builtin.command:
+    argv: [ss, -ltnH, "sport = :{{ node_exporter_port }}"]
+  register: node_exporter_listen
+  changed_when: false
+
+- name: Check that the exporter listens only on the wired bridge address
+  ansible.builtin.assert:
+    that:
+      - node_exporter_listen_lines | length > 0
+      - node_exporter_listen_lines | reject('equalto', node_exporter_listen_address ~ ':' ~ node_exporter_port) | list | length == 0
+    fail_msg: "Unexpected listen addresses: {{ node_exporter_listen_lines }}"
+  vars:
+    node_exporter_listen_lines: "{{ node_exporter_listen.stdout_lines | map('split') | map(attribute=3) | list }}"

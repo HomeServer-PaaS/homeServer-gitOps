@@ -1,0 +1,3 @@
+# Managed by Ansible (host-node-exporter role). Local edits are overwritten.
+# Listen only on the wired bridge address so other networks (Wi-Fi, VPN) cannot read host metrics.
+ARGS="--web.listen-address={{ node_exporter_listen_address }}:{{ node_exporter_port }}"

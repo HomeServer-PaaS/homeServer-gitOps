@@ -29,6 +29,7 @@
 | 6 | 별도 CNI 설치 | 새 클러스터에 CNI를 설치하고 Node IP·Pod 대역을 확인 (이 저장소의 자동화 밖) |
 | 7 | [join-worker.yml](playbooks/join-worker.yml) | Worker VM 한 대를 명시한 새 VM Control Plane에 가입 |
 | 8 | [verify-node.yml](playbooks/verify-node.yml) | Node/IP/API/kubelet/Pod 상태 및 Worker 간 Pod 통신 확인 |
+| 9 | [host-node-exporter.yml](playbooks/host-node-exporter.yml) | 물리 호스트 한 대에 node-exporter 설치 (유선 브리지 주소에서만 수신) |
 
 ## 🛡️ 안전장치와 범위
 
@@ -125,9 +126,27 @@ docker compose run --rm ansible ansible-playbook -i inventory/production/ playbo
 docker compose run --rm ansible ansible-playbook -i inventory/production/ playbooks/verify-node.yml --limit vm-wk-01
 ```
 
+### 6. 물리 호스트 node-exporter
+
+[host-node-exporter.yml](playbooks/host-node-exporter.yml)은 물리 호스트 한 대에 Ubuntu `prometheus-node-exporter` 패키지를 설치합니다. 수신 주소는 `host_vars`의 `wired_address`(유선 브리지 주소)뿐입니다. 패키지가 설치 직후 모든 주소에서 시작하지 않도록 인자 파일과 systemd drop-in을 먼저 씁니다.
+
+| 항목 | 동작 |
+|---|---|
+| 수신 주소 | `wired_address`의 `9100`만 사용, 설치 후 다른 주소에서 열려 있으면 실패 |
+| ufw | 켜져 있으면 `bridge_name`에서 `bridge_wired_subnet`이 `9100`에 접근하는 규칙만 추가 |
+| 부팅 | `network-online.target` 뒤에 시작, 브리지 주소가 늦게 생겨도 10초마다 재시도 |
+| 추천 패키지 | 설치하지 않음 (`prometheus-node-exporter-collectors` 등) |
+
+```bash
+docker compose run --rm ansible ansible-playbook -i inventory/production/ \
+  playbooks/host-node-exporter.yml --limit hypervisor-a --ask-become-pass
+```
+
+Prometheus 수집 대상 등록은 루트 `README.md`의 관측성 절을 참고하세요.
+
 ## 📁 저장소 구성과 로컬 검사
 
-`playbooks/`는 단계별 실행, `roles/`는 브리지·공통 OS·containerd·Kubernetes 패키지 준비, `inventory/example/`은 비배포용 예시입니다. CI는 예시 인벤토리를 이용한 문법·정적 검사만 수행하며 홈 호스트에는 접속하지 않습니다.
+`playbooks/`는 단계별 실행, `roles/`는 브리지·공통 OS·containerd·Kubernetes 패키지 준비·호스트 node-exporter, `inventory/example/`은 비배포용 예시입니다. CI는 예시 인벤토리를 이용한 문법·정적 검사만 수행하며 홈 호스트에는 접속하지 않습니다.
 
 ```bash
 docker build -t homelab-ansible-check .
