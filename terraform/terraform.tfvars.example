@@ -12,9 +12,9 @@ ssh_public_key = "ssh-ed25519 AAAA...replace-with-your-public-key"
 base_image_url = "/path/to/noble-20g.qcow2"
 
 vms = {
-  cp-01 = { host = "home-server2", role = "control-plane", vcpu = 2, memory_mib = 4096, ip = "192.0.2.101", var_disk = "/dev/ubuntu-vg/lv-cp-01-var" }
-  wk-01 = { host = "home-server", role = "worker", vcpu = 2, memory_mib = 4096, ip = "192.0.2.102", target_control_plane = "cp-01", longhorn_disk = "/dev/ubuntu-vg/lv-wk-01-longhorn", var_disk = "/dev/ubuntu-vg/lv-wk-01-var" }
-  wk-02 = { host = "home-server", role = "worker", vcpu = 2, memory_mib = 4096, ip = "192.0.2.103", target_control_plane = "cp-01", longhorn_disk = "/dev/ubuntu-vg/lv-wk-02-longhorn", var_disk = "/dev/ubuntu-vg/lv-wk-02-var" }
+  cp-01 = { host = "home-server2", role = "control-plane", vcpu = 4, memory_mib = 4096, ip = "192.0.2.101", var_disk = "/dev/ubuntu-vg/lv-cp-01-var" }
+  wk-01 = { host = "home-server", role = "worker", vcpu = 4, memory_mib = 6144, ip = "192.0.2.102", target_control_plane = "cp-01", longhorn_disk = "/dev/ubuntu-vg/lv-wk-01-longhorn", var_disk = "/dev/ubuntu-vg/lv-wk-01-var" }
+  wk-02 = { host = "home-server", role = "worker", vcpu = 4, memory_mib = 6144, ip = "192.0.2.103", target_control_plane = "cp-01", longhorn_disk = "/dev/ubuntu-vg/lv-wk-02-longhorn", var_disk = "/dev/ubuntu-vg/lv-wk-02-var" }
   # Planned memory; confirm the host's usable memory before applying this VM.
-  wk-03 = { host = "home-server2", role = "worker", vcpu = 2, memory_mib = 6144, ip = "192.0.2.104", target_control_plane = "cp-01", longhorn_disk = "/dev/ubuntu-vg/lv-wk-03-longhorn", var_disk = "/dev/ubuntu-vg/lv-wk-03-var" }
+  wk-03 = { host = "home-server2", role = "worker", vcpu = 4, memory_mib = 6144, ip = "192.0.2.104", target_control_plane = "cp-01", longhorn_disk = "/dev/ubuntu-vg/lv-wk-03-longhorn", var_disk = "/dev/ubuntu-vg/lv-wk-03-var" }
 }
