@@ -26,6 +26,7 @@ Argo CD로 자기소개 웹 앱, Traefik Ingress Controller, Cloudflare Tunnel C
 | 물리 PC | VM | 역할 |
 |---|---|---|
 | `home-server` | `wk-01`, `wk-02` | Worker |
+| `home-server` | `wk-04` | Worker (관측성 전용, taint `workload=observability:NoSchedule`) |
 | `home-server2` | `cp-01` | Control Plane (etcd, API 서버) |
 | `home-server2` | `wk-03` | Worker |
 
@@ -59,12 +60,13 @@ VM 노드는 Terraform(HCL), Ansible Playbook, YAML 선언을 조합해 만듭�
 | `ubuntu-lv` | 50G | 호스트 루트 |
 | `lv-vm-os` | 50G | VM OS 디스크 파일(qcow2) 보관 |
 | `lv-<VM>-longhorn` | 150G | VM의 Longhorn 데이터 디스크 (`wk-01`~`wk-03`) |
-| `lv-<VM>-var` | 20G | VM의 `/var` 디스크 (`cp-01`, `wk-01`~`wk-03`) |
+| `lv-wk-04-longhorn` | 50G | `wk-04`의 Longhorn 데이터 디스크 (관측성 데이터 전용) |
+| `lv-<VM>-var` | 20G | VM의 `/var` 디스크 (`cp-01`, `wk-01`~`wk-04`) |
 
 - OS 디스크(`vda`, 20G)는 `lv-vm-os` 안의 qcow2 파일입니다.
 - Longhorn·`/var` LV는 파일 없이 raw 블록 장치로 VM에 붙습니다(`vdb`, `vdc`). Terraform의 `longhorn_disk`, `var_disk` 입력에 장치 경로를 적습니다.
 - VM 안에서 `vdb`는 ext4로 `/mnt/longhorn`에, `vdc`는 ext4로 `/var`에 마운트됩니다.
-- 남은 VG 여유는 `home-server` 약 488G, `home-server2` 약 184G입니다. 용량을 늘릴 때 이 여유에서 LV를 만들거나 키웁니다.
+- 남은 VG 여유는 `home-server` 약 418G, `home-server2` 약 184G입니다. 용량을 늘릴 때 이 여유에서 LV를 만들거나 키웁니다.
 
 ### Longhorn이 PV를 만드는 흐름
 
@@ -78,6 +80,26 @@ VM 노드는 Terraform(HCL), Ansible Playbook, YAML 선언을 조합해 만듭�
 6. Pod가 뜬 노드에서 engine이 `/dev/longhorn/pvc-…` 장치로 볼륨을 붙이고 Pod에 마운트합니다.
 
 `longhorn-db`는 `reclaimPolicy: Retain`이라 PVC를 지워도 PV와 데이터가 남습니다.
+
+### 관측성 전용 노드 (`wk-04`)
+
+`wk-04`에는 Prometheus·Loki 같은 관측성 Pod만 둡니다. 다른 Pod는 taint 때문에 이 노드에 오지 않고, 관측성 Pod는 `workload=observability` 선택자와 toleration을 함께 씁니다.
+
+| StorageClass | 복제본 | 디스크 | 회수 |
+|---|---|---|---|
+| `longhorn-observability` | 1 | `observability` 태그 디스크(`wk-04`)만 | `Delete` |
+
+Longhorn 설정 `allow-empty-disk-selector-volume: false`로 디스크 선택자가 없는 볼륨(`longhorn-db` 등)은 태그 붙은 `wk-04` 디스크에 복제본을 두지 않습니다.
+
+`wk-04`를 다시 만들면 가입 뒤 아래 라벨·taint·Longhorn 디스크 설정을 다시 붙입니다. Longhorn 주석은 디스크가 아직 없는 노드에서만 적용되므로 `create-default-disk` 라벨보다 먼저 붙입니다.
+
+```bash
+kubectl label node wk-04 workload=observability topology.kubernetes.io/zone=home-server
+kubectl taint node wk-04 workload=observability:NoSchedule
+kubectl annotate node wk-04 \
+  node.longhorn.io/default-disks-config='[{"path":"/mnt/longhorn","allowScheduling":true,"tags":["observability"]}]'
+kubectl label node wk-04 node.longhorn.io/create-default-disk=config
+```
 
 ## 🔄 동기화 구조
 
