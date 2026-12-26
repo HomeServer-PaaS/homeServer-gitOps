@@ -173,6 +173,13 @@ grafana:
   # 상태를 저장하지 않는다. 대시보드·데이터소스는 Git(차트 ConfigMap)에서 읽는다.
   persistence:
     enabled: false
+  # Loki(로그) 데이터소스. Loki는 별도 Application(loki)이 배포한다.
+  additionalDataSources:
+    - name: Loki
+      type: loki
+      uid: loki
+      url: http://loki.monitoring.svc.cluster.local:3100
+      access: proxy
   # helm test용 Pod. Argo CD에서는 쓰지 않고 배치 선택자도 없어 끈다.
   testFramework:
     enabled: false
