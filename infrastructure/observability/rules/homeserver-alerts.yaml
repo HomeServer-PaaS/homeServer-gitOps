@@ -1,0 +1,96 @@
+# 직접 만든 알림 규칙. 시작값은 설계 노드의 「우선 알림별 시작값」이며 운영하면서 조정한다.
+# critical + notify=slack 인 알림만 Slack으로 간다. warning은 ALERTS 시계열에만 남는다.
+# annotations: summary(무엇이), description(얼마나), action(다음에 볼 것)
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: homeserver-alerts
+  namespace: monitoring
+spec:
+  groups:
+    - name: homeserver.node
+      rules:
+        - alert: HomeServerNodeNotReady
+          expr: kube_node_status_condition{condition="Ready",status="true"} == 0
+          for: 5m
+          labels:
+            severity: critical
+            notify: slack
+          annotations:
+            summary: "노드 {{ $labels.node }}가 Ready가 아님"
+            description: "Ready 상태가 5분 이상 아님"
+            action: "kubectl describe node {{ $labels.node }}"
+        - alert: HomeServerAPIServerDown
+          expr: absent(up{job="apiserver"} == 1)
+          for: 2m
+          labels:
+            severity: critical
+            notify: slack
+          annotations:
+            summary: "API 서버 수집 실패"
+            description: "응답하는 API 서버가 2분 이상 없음"
+            action: "cp-01에서 crictl ps | grep kube-apiserver, journalctl -u kubelet"
+        - alert: HomeServerDiskSpaceLow
+          expr: |
+            (
+              node_filesystem_avail_bytes{fstype!~"tmpfs|overlay|squashfs|ramfs|nsfs|fuse.*"}
+              / node_filesystem_size_bytes{fstype!~"tmpfs|overlay|squashfs|ramfs|nsfs|fuse.*"}
+            ) < 0.10
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            summary: "{{ $labels.instance }}의 {{ $labels.mountpoint }} 여유 공간 부족"
+            description: "여유 {{ $value | humanizePercentage }}"
+            action: "df -h {{ $labels.mountpoint }}"
+        - alert: HomeServerMemoryPressure
+          expr: (1 - node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes) > 0.90
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            summary: "{{ $labels.instance }} 메모리 사용 90% 초과"
+            description: "사용 {{ $value | humanizePercentage }}"
+            action: "kubectl top pods -A --sort-by=memory"
+    - name: homeserver.pod
+      rules:
+        # 15분 안의 재시작 횟수. 새로 생긴 Pod도 셀 수 있게 구간 최댓값 - 최솟값으로 계산한다.
+        - alert: HomeServerPodRestarting
+          expr: |
+            (
+              max_over_time(kube_pod_container_status_restarts_total{namespace=~"dont-starve-mz|self-introduction|argocd|traefik|cloudflare|monitoring"}[15m])
+              - min_over_time(kube_pod_container_status_restarts_total{namespace=~"dont-starve-mz|self-introduction|argocd|traefik|cloudflare|monitoring"}[15m])
+            ) >= 3
+          labels:
+            severity: critical
+            notify: slack
+          annotations:
+            summary: "{{ $labels.namespace }}/{{ $labels.pod }} ({{ $labels.container }}) 반복 재시작"
+            description: "15분 동안 {{ $value }}회 재시작"
+            action: "kubectl -n {{ $labels.namespace }} logs {{ $labels.pod }} -c {{ $labels.container }} --previous"
+        - alert: HomeServerDeploymentUnavailable
+          expr: |
+            kube_deployment_spec_replicas{namespace=~"dont-starve-mz|self-introduction|argocd|traefik|cloudflare|monitoring"} > 0
+            and
+            kube_deployment_status_replicas_available{namespace=~"dont-starve-mz|self-introduction|argocd|traefik|cloudflare|monitoring"} == 0
+          for: 5m
+          labels:
+            severity: critical
+            notify: slack
+          annotations:
+            summary: "Deployment {{ $labels.namespace }}/{{ $labels.deployment }}에 Ready Pod 없음"
+            description: "사용 가능한 Pod 0개가 5분 이상 지속"
+            action: "kubectl -n {{ $labels.namespace }} describe deployment {{ $labels.deployment }}"
+        - alert: HomeServerStatefulSetUnavailable
+          expr: |
+            kube_statefulset_replicas{namespace=~"dont-starve-mz|self-introduction|argocd|traefik|cloudflare|monitoring"} > 0
+            and
+            kube_statefulset_status_replicas_ready{namespace=~"dont-starve-mz|self-introduction|argocd|traefik|cloudflare|monitoring"} == 0
+          for: 5m
+          labels:
+            severity: critical
+            notify: slack
+          annotations:
+            summary: "StatefulSet {{ $labels.namespace }}/{{ $labels.statefulset }}에 Ready Pod 없음"
+            description: "Ready Pod 0개가 5분 이상 지속"
+            action: "kubectl -n {{ $labels.namespace }} describe statefulset {{ $labels.statefulset }}"
