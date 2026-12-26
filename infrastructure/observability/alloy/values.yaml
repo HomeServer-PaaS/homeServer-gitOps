@@ -77,8 +77,13 @@ alloy:
       }
 
       // containerd 로그 형식(CRI)에서 시각·stream을 꺼내고 본문만 남긴다.
+      // loki.source.file이 자동으로 붙이는 filename 라벨은 뺀다.
+      // 재시작마다 파일(0.log, 1.log ...)이 바뀌어 스트림이 늘고, pod·container와 정보가 겹친다.
       loki.process "pod_logs" {
         stage.cri {}
+        stage.label_drop {
+          values = ["filename"]
+        }
         forward_to = [loki.write.loki.receiver]
       }
 
