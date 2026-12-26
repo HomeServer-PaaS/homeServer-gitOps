@@ -1,0 +1,81 @@
+# Loki 7.8.0 (Loki 3.6.21) values.
+# 홈서버 규모에 맞춰 단일 Pod(SingleBinary)로 돌리고, 로그는 wk-04의 Longhorn PVC에 파일로 저장한다.
+# 차트 기본값(SimpleScalable)은 객체 저장소가 필요하다.
+deploymentMode: SingleBinary
+
+loki:
+  # 테넌트를 나누지 않는다. Alloy·Grafana가 X-Scope-OrgID 없이 쓴다.
+  auth_enabled: false
+  commonConfig:
+    replication_factor: 1
+  storage:
+    type: filesystem
+  schemaConfig:
+    configs:
+      - from: "2026-12-01"
+        store: tsdb
+        object_store: filesystem
+        schema: v13
+        index:
+          prefix: loki_index_
+          period: 24h
+  # 차트 기본 limits_config에 보관 기간만 더한다. (Helm이 map은 합친다)
+  limits_config:
+    retention_period: 72h
+  # 보관 기간이 지난 로그는 compactor가 지운다. retention_enabled가 없으면 지우지 않는다.
+  compactor:
+    retention_enabled: true
+    delete_request_store: filesystem
+    compaction_interval: 10m
+  ingester:
+    chunk_encoding: snappy
+
+singleBinary:
+  replicas: 1
+  nodeSelector:
+    workload: observability
+  tolerations:
+    - key: workload
+      operator: Equal
+      value: observability
+      effect: NoSchedule
+  persistence:
+    enabled: true
+    size: 10Gi
+    storageClass: longhorn-observability
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      memory: 1Gi
+  extraEnv:
+    # 메모리 limit보다 조금 낮게 두어 Go GC가 먼저 동작하게 한다.
+    - name: GOMEMLIMIT
+      value: 900MiB
+
+# 다른 배포 모드의 구성 요소는 만들지 않는다.
+read:
+  replicas: 0
+write:
+  replicas: 0
+backend:
+  replicas: 0
+
+# Alloy와 Grafana가 Loki Service(3100)에 바로 연결하므로 nginx gateway는 두지 않는다.
+gateway:
+  enabled: false
+# memcached 캐시는 기본 메모리 할당이 커서 끈다.
+chunksCache:
+  enabled: false
+resultsCache:
+  enabled: false
+# 시험용 구성 요소
+lokiCanary:
+  enabled: false
+test:
+  enabled: false
+# Loki 알림 규칙을 쓰지 않으므로 규칙 sidecar를 끈다.
+sidecar:
+  rules:
+    enabled: false

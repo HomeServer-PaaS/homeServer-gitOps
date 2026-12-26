@@ -110,8 +110,12 @@ kubectl label node wk-04 node.longhorn.io/create-default-disk=config
 | Prometheus·Alertmanager·Grafana·Operator·kube-state-metrics | `wk-04` | Prometheus만 `longhorn-observability` 10Gi (보관 7일) |
 | node-exporter | 모든 노드 (DaemonSet) | 없음 |
 | node-exporter (물리 호스트) | `home-server`, `home-server2` (Ubuntu 패키지, `ansible/playbooks/host-node-exporter.yml`) | 없음 |
+| Loki (`grafana/loki` `7.8.0`, SingleBinary) | `wk-04` | `longhorn-observability` 10Gi (보관 3일) |
+| Alloy (`grafana/alloy` `1.17.0`) | 모든 노드 (DaemonSet) | 읽은 위치를 노드의 `/var/lib/alloy`에 저장 |
 
 물리 호스트의 node-exporter는 유선 브리지(`br-wired`) 주소에서만 9100을 엽니다. Prometheus는 이 주소를 `prometheus-host-targets` Secret의 수집 설정으로 읽습니다. 수집 결과는 VM과 같은 `job="node-exporter"`로 모이고, 물리 호스트에는 `host_type="physical"` 라벨이 붙습니다.
+
+Alloy는 노드의 `/var/log/pods`를 읽기 전용으로 읽어 Loki로 보냅니다. Loki 라벨은 `cluster`(`homeserver`), `namespace`, `app`, `pod`, `container`, `node`만 씁니다. 3일이 지난 로그는 Loki compactor가 지웁니다. Grafana에는 `Loki` 데이터소스가 추가되어 Explore에서 `{namespace="self-introduction"}`처럼 검색합니다.
 
 Slack에는 `severity="critical"`이고 `notify="slack"` 라벨이 붙은 알림만 갑니다. 차트 기본 규칙과 `warning`은 Slack으로 보내지 않고 Prometheus `ALERTS` 시계열에만 남깁니다. controller-manager·scheduler·etcd·kube-proxy는 메트릭을 `127.0.0.1`에만 열기 때문에 수집하지 않습니다.
 
@@ -180,6 +184,8 @@ kubectl -n monitoring port-forward svc/kube-prometheus-stack-alertmanager 9093:9
 | `calico-network` | `infrastructure/calico` | self-heal · prune 끔 · server-side apply | `Installation/default`의 노드 주소 탐지 |
 | `kube-prometheus-stack` | Helm chart `96.10.0` + `infrastructure/observability/kube-prometheus-stack/values.yaml` | 자동 동기화 · prune · self-heal · server-side apply | 메트릭·알림 (`monitoring` 네임스페이스) |
 | `observability-rules` | `infrastructure/observability/rules` | 자동 동기화 · prune · self-heal | 직접 만든 알림 규칙 (`monitoring` 네임스페이스) |
+| `loki` | Helm chart `7.8.0` + `infrastructure/observability/loki/values.yaml` | 자동 동기화 · prune · self-heal | 로그 저장 (`monitoring` 네임스페이스) |
+| `alloy` | Helm chart `1.17.0` + `infrastructure/observability/alloy/values.yaml` | 자동 동기화 · prune · self-heal | 노드별 Pod 로그 수집 (`monitoring` 네임스페이스) |
 
 표에는 핵심 인프라 Application을 적었습니다.
 앱 workload Application은 게시된 image identity를 포함하는 앱별 GitOps PR로 추가할 수 있습니다.
