@@ -1,0 +1,104 @@
+# Alloy 1.17.0 (Alloy v1.23.0) values.
+# 노드마다 하나씩(DaemonSet) 떠서 그 노드의 Pod 로그 파일(/var/log/pods)을 읽고 Loki로 보낸다.
+alloy:
+  # 사용 통계를 Grafana Labs로 보내지 않는다.
+  enableReporting: false
+  # 읽은 위치(positions)를 노드 디스크에 둔다. Pod를 다시 만들어도 이어서 읽는다.
+  storagePath: /var/lib/alloy
+  mounts:
+    # /var/log를 읽기 전용으로 붙인다.
+    varlog: true
+    extra:
+      - name: alloy-data
+        mountPath: /var/lib/alloy
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      memory: 256Mi
+  configMap:
+    content: |-
+      // 이 노드에 배치된 Pod만 찾는다. (K8S_NODE_NAME은 차트가 spec.nodeName으로 채운다)
+      discovery.kubernetes "pods" {
+        role = "pod"
+        selectors {
+          role  = "pod"
+          field = "spec.nodeName=" + sys.env("K8S_NODE_NAME")
+        }
+      }
+
+      // Loki 라벨은 cluster(아래 loki.write), namespace, app, pod, container, node만 쓴다.
+      discovery.relabel "pod_logs" {
+        targets = discovery.kubernetes.pods.targets
+
+        rule {
+          source_labels = ["__meta_kubernetes_namespace"]
+          target_label  = "namespace"
+        }
+        rule {
+          source_labels = ["__meta_kubernetes_pod_name"]
+          target_label  = "pod"
+        }
+        rule {
+          source_labels = ["__meta_kubernetes_pod_container_name"]
+          target_label  = "container"
+        }
+        rule {
+          source_labels = ["__meta_kubernetes_pod_node_name"]
+          target_label  = "node"
+        }
+        // app.kubernetes.io/name이 있으면 그 값을, 없으면 app 라벨을 쓴다.
+        rule {
+          source_labels = [
+            "__meta_kubernetes_pod_label_app_kubernetes_io_name",
+            "__meta_kubernetes_pod_label_app",
+          ]
+          separator     = ";"
+          regex         = "^;*([^;]+).*$"
+          target_label  = "app"
+        }
+        // kubelet이 쓰는 경로: /var/log/pods/<namespace>_<pod>_<uid>/<container>/<재시작 횟수>.log
+        rule {
+          source_labels = ["__meta_kubernetes_pod_uid", "__meta_kubernetes_pod_container_name"]
+          separator     = "/"
+          target_label  = "__path__"
+          replacement   = "/var/log/pods/*$1/*.log"
+        }
+      }
+
+      local.file_match "pod_logs" {
+        path_targets = discovery.relabel.pod_logs.output
+      }
+
+      loki.source.file "pod_logs" {
+        targets    = local.file_match.pod_logs.targets
+        forward_to = [loki.process.pod_logs.receiver]
+      }
+
+      // containerd 로그 형식(CRI)에서 시각·stream을 꺼내고 본문만 남긴다.
+      loki.process "pod_logs" {
+        stage.cri {}
+        forward_to = [loki.write.loki.receiver]
+      }
+
+      loki.write "loki" {
+        endpoint {
+          url = "http://loki.monitoring.svc.cluster.local:3100/loki/api/v1/push"
+        }
+        external_labels = {
+          cluster = "homeserver",
+        }
+      }
+
+controller:
+  type: daemonset
+  # control-plane(cp-01)과 관측성 노드(wk-04)의 taint도 허용해 모든 노드에 띄운다.
+  tolerations:
+    - operator: Exists
+  volumes:
+    extra:
+      - name: alloy-data
+        hostPath:
+          path: /var/lib/alloy
+          type: DirectoryOrCreate
