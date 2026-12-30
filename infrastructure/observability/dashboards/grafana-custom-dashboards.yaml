@@ -1686,7 +1686,7 @@ data:
                 "type": "prometheus",
                 "uid": "prometheus"
               },
-              "expr": "100 * sum(rate(traefik_entrypoint_requests_total{code=~\"5..\"}[5m])) / sum(rate(traefik_entrypoint_requests_total[5m]))",
+              "expr": "100 * (sum(rate(traefik_entrypoint_requests_total{code=~\"5..\"}[5m])) or vector(0)) / sum(rate(traefik_entrypoint_requests_total[5m]))",
               "refId": "A",
               "legendFormat": "",
               "instant": true,
@@ -2059,9 +2059,9 @@ data:
                 "type": "prometheus",
                 "uid": "prometheus"
               },
-              "expr": "sum by (service) (rate(traefik_service_requests_total[5m]))",
+              "expr": "sum by (exported_service) (rate(traefik_service_requests_total[5m]))",
               "refId": "A",
-              "legendFormat": "{{service}}",
+              "legendFormat": "{{exported_service}}",
               "instant": false,
               "range": true
             }
