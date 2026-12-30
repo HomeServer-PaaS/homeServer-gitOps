@@ -1622,7 +1622,7 @@ data:
           "gridPos": {
             "x": 0,
             "y": 22,
-            "w": 6,
+            "w": 8,
             "h": 4
           },
           "targets": [
@@ -1675,9 +1675,9 @@ data:
             "uid": "prometheus"
           },
           "gridPos": {
-            "x": 6,
+            "x": 8,
             "y": 22,
-            "w": 6,
+            "w": 8,
             "h": 4
           },
           "targets": [
@@ -1726,65 +1726,6 @@ data:
           }
         },
         {
-          "id": 13,
-          "type": "stat",
-          "title": "내려간 백엔드 서버 수",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus"
-          },
-          "gridPos": {
-            "x": 12,
-            "y": 22,
-            "w": 6,
-            "h": 4
-          },
-          "targets": [
-            {
-              "datasource": {
-                "type": "prometheus",
-                "uid": "prometheus"
-              },
-              "expr": "count(traefik_service_server_up) - sum(traefik_service_server_up)",
-              "refId": "A",
-              "legendFormat": "",
-              "instant": true,
-              "range": false
-            }
-          ],
-          "fieldConfig": {
-            "defaults": {
-              "unit": "none",
-              "thresholds": {
-                "mode": "absolute",
-                "steps": [
-                  {
-                    "color": "green",
-                    "value": null
-                  },
-                  {
-                    "color": "red",
-                    "value": 1
-                  }
-                ]
-              }
-            },
-            "overrides": []
-          },
-          "options": {
-            "reduceOptions": {
-              "calcs": [
-                "lastNotNull"
-              ],
-              "fields": "",
-              "values": false
-            },
-            "colorMode": "value",
-            "graphMode": "none",
-            "textMode": "auto"
-          }
-        },
-        {
           "id": 14,
           "type": "stat",
           "title": "마지막 설정 reload 성공 시각",
@@ -1793,9 +1734,9 @@ data:
             "uid": "prometheus"
           },
           "gridPos": {
-            "x": 18,
+            "x": 16,
             "y": 22,
-            "w": 6,
+            "w": 8,
             "h": 4
           },
           "targets": [
