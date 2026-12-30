@@ -117,12 +117,15 @@ kubectl label node wk-04 node.longhorn.io/create-default-disk=config
 
 Alloy는 노드의 `/var/log/pods`를 읽기 전용으로 읽어 Loki로 보냅니다. Loki 라벨은 `cluster`(`homeserver`), `namespace`, `app`, `pod`, `container`, `node`만 씁니다. 3일이 지난 로그는 Loki compactor가 지웁니다. Grafana에는 `Loki` 데이터소스가 추가되어 Explore에서 `{namespace="self-introduction"}`처럼 검색합니다.
 
-Grafana의 차트 기본 대시보드는 `defaultDashboardsEnabled: false`로 배포하지 않습니다. 직접 만든 대시보드는 `infrastructure/observability/dashboards/grafana-custom-dashboards.yaml`의 ConfigMap 하나에 모으고, `observability-dashboards` Application이 동기화합니다. 대시보드는 `data`의 `이름.json` 항목 하나입니다. Grafana 사이드카가 `grafana_dashboard: "1"` 라벨이 붙은 ConfigMap을 찾아 JSON을 읽습니다. Grafana는 영구 저장소가 없고 UI 저장도 막혀 있으므로, UI에서 만든 대시보드는 JSON으로 내보내 이 ConfigMap에 넣어야 남습니다. ConfigMap 데이터는 1MiB를 넘을 수 없어서, 넘으면 ConfigMap을 나누고 같은 라벨을 붙입니다.
+Grafana의 차트 기본 대시보드는 `defaultDashboardsEnabled: false`로 배포하지 않습니다. 직접 만든 대시보드는 `infrastructure/observability/dashboards/grafana-custom-dashboards.yaml`의 ConfigMap 하나에 모으고, `observability-dashboards` Application이 동기화합니다. 대시보드는 `data`의 `이름.json` 항목 하나입니다. Grafana 사이드카가 `grafana_dashboard: "1"` 라벨이 붙은 ConfigMap을 찾아 JSON을 읽습니다. Grafana는 영구 저장소가 없고 UI 저장도 막혀 있으므로, UI에서 만든 대시보드는 JSON으로 내보내 이 ConfigMap에 넣어야 남습니다. ConfigMap 데이터는 1MiB를 넘을 수 없어서, 넘으면 ConfigMap을 나누고 같은 라벨을 붙입니다. 직접 만든 대시보드에는 모두 `custom` 태그를 붙여 Grafana 목록에서 태그로 걸러 볼 수 있습니다.
 
 | 대시보드 | 내용 |
 |---|---|
 | 굶지마MZ 로그·메트릭 | `dont-starve-mz` 네임스페이스의 Pod 상태·재시작·CPU·메모리·PVC 사용률과 Pod 로그 |
 | 노드·호스트 메트릭 | VM 노드와 물리 호스트의 CPU·메모리·CPU Steal·Disk 사용 시간·Disk 처리량, 노드 Ready 상태 |
+| 미들웨어 (Longhorn·Traefik·CoreDNS·API Server) | Longhorn Volume·Disk 상태와 IOPS·지연, Traefik 요청 수·5xx 비율·지연·백엔드 상태, CoreDNS 요청·지연, kube-apiserver 요청·지연 |
+
+Traefik 메트릭은 Traefik 차트 values의 `metrics.prometheus.service`·`serviceMonitor`로 수집합니다. 메트릭 Service `traefik-metrics`와 ServiceMonitor `traefik`이 `traefik` 네임스페이스에 만들어지고, Prometheus가 이를 찾아 수집합니다. 이 변경으로 Traefik Pod 어노테이션(`prometheus.io/*`)이 사라져 Traefik Pod가 롤링 업데이트됩니다.
 
 Slack에는 `severity="critical"`이고 `notify="slack"` 라벨이 붙은 알림만 갑니다. 차트 기본 규칙과 `warning`은 Slack으로 보내지 않고 Prometheus `ALERTS` 시계열에만 남깁니다. controller-manager·scheduler·etcd·kube-proxy는 메트릭을 `127.0.0.1`에만 열기 때문에 수집하지 않습니다.
 
