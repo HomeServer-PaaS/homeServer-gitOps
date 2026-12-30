@@ -1669,7 +1669,7 @@ data:
                 "type": "prometheus",
                 "uid": "prometheus"
               },
-              "expr": "count(traefik_service_server_up == 0) or vector(0)",
+              "expr": "count(traefik_service_server_up) - sum(traefik_service_server_up)",
               "refId": "A",
               "legendFormat": "",
               "instant": true,
@@ -1711,7 +1711,7 @@ data:
         {
           "id": 14,
           "type": "stat",
-          "title": "마지막 설정 reload 성공 (1=성공)",
+          "title": "마지막 설정 reload 성공 시각",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"
@@ -1728,7 +1728,7 @@ data:
                 "type": "prometheus",
                 "uid": "prometheus"
               },
-              "expr": "min(traefik_config_last_reload_success)",
+              "expr": "min(traefik_config_last_reload_success) * 1000",
               "refId": "A",
               "legendFormat": "",
               "instant": true,
@@ -1737,7 +1737,7 @@ data:
           ],
           "fieldConfig": {
             "defaults": {
-              "unit": "none",
+              "unit": "dateTimeFromNow",
               "thresholds": {
                 "mode": "absolute",
                 "steps": [
