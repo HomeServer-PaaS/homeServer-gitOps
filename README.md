@@ -123,7 +123,7 @@ Grafana의 차트 기본 대시보드는 `defaultDashboardsEnabled: false`로 �
 |---|---|
 | 굶지마MZ 로그·메트릭 | `dont-starve-mz` 네임스페이스의 Pod 상태·재시작·CPU·메모리·PVC 사용률과 Pod 로그 |
 | 노드·호스트 메트릭 | VM 노드와 물리 호스트의 CPU·메모리·CPU Steal·Disk 사용 시간·Disk 처리량, 노드 Ready 상태 |
-| 미들웨어 (Longhorn·Traefik·CoreDNS·API Server) | Longhorn Volume·Disk 상태와 IOPS·지연, Traefik 요청 수·5xx 비율·지연·백엔드 상태, CoreDNS 요청·지연, kube-apiserver 요청·지연 |
+| 미들웨어 (Longhorn·Traefik·CoreDNS·API Server) | Longhorn Volume·Disk 상태와 IOPS·지연, Traefik 요청 수·5xx 비율·지연, CoreDNS 요청·지연, kube-apiserver 요청·지연 |
 
 Traefik 메트릭은 Traefik 차트 values의 `metrics.prometheus.service`·`serviceMonitor`로 수집합니다. 메트릭 Service `traefik-metrics`와 ServiceMonitor `traefik`이 `traefik` 네임스페이스에 만들어지고, Prometheus가 이를 찾아 수집합니다. 이 변경으로 Traefik Pod 어노테이션(`prometheus.io/*`)이 사라져 Traefik Pod가 롤링 업데이트됩니다.
 
