@@ -579,14 +579,14 @@ data:
         }
       ]
     }
-  node-host-metrics.json: |
+  vm-node-metrics.json: |
     {
-      "uid": "node-host-metrics",
-      "title": "노드·호스트 메트릭",
+      "uid": "vm-node-metrics",
+      "title": "VM 노드 메트릭",
       "tags": [
         "custom",
         "node",
-        "host"
+        "vm"
       ],
       "timezone": "browser",
       "schemaVersion": 39,
@@ -624,30 +624,6 @@ data:
             }
           },
           {
-            "name": "physical_host",
-            "label": "물리 호스트",
-            "type": "query",
-            "datasource": {
-              "type": "loki",
-              "uid": "loki"
-            },
-            "query": {
-              "type": 1,
-              "label": "node",
-              "stream": "{job=\"system-journal\", host_type=\"physical\"}",
-              "refId": "physical_host"
-            },
-            "refresh": 2,
-            "sort": 1,
-            "multi": true,
-            "includeAll": true,
-            "allValue": ".*",
-            "current": {
-              "text": "All",
-              "value": "$__all"
-            }
-          },
-          {
             "name": "unit",
             "label": "서비스",
             "type": "query",
@@ -658,7 +634,7 @@ data:
             "query": {
               "type": 1,
               "label": "unit",
-              "stream": "{job=\"system-journal\"}",
+              "stream": "{job=\"system-journal\", host_type=\"vm\"}",
               "refId": "unit"
             },
             "refresh": 2,
@@ -709,7 +685,7 @@ data:
         {
           "id": 1,
           "type": "stat",
-          "title": "수집 중인 node-exporter 수 (VM + 물리 호스트)",
+          "title": "수집 중인 VM 노드 수",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"
@@ -726,7 +702,7 @@ data:
                 "type": "prometheus",
                 "uid": "prometheus"
               },
-              "expr": "count(node_uname_info)",
+              "expr": "count(node_uname_info{host_type=\"\"})",
               "refId": "A",
               "legendFormat": "",
               "instant": true,
@@ -895,7 +871,7 @@ data:
                 "type": "prometheus",
                 "uid": "prometheus"
               },
-              "expr": "100 * (1 - avg by (instance) (rate(node_cpu_seconds_total{mode=\"idle\"}[5m]))) * on(instance) group_left(nodename) node_uname_info",
+              "expr": "100 * (1 - avg by (instance) (rate(node_cpu_seconds_total{mode=\"idle\"}[5m]))) * on(instance) group_left(nodename) node_uname_info{host_type=\"\"}",
               "refId": "A",
               "legendFormat": "{{nodename}}",
               "instant": false,
@@ -946,7 +922,7 @@ data:
                 "type": "prometheus",
                 "uid": "prometheus"
               },
-              "expr": "100 * (1 - node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes) * on(instance) group_left(nodename) node_uname_info",
+              "expr": "100 * (1 - node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes) * on(instance) group_left(nodename) node_uname_info{host_type=\"\"}",
               "refId": "A",
               "legendFormat": "{{nodename}}",
               "instant": false,
@@ -997,7 +973,7 @@ data:
                 "type": "prometheus",
                 "uid": "prometheus"
               },
-              "expr": "100 * avg by (instance) (rate(node_cpu_seconds_total{mode=\"steal\"}[5m])) * on(instance) group_left(nodename) node_uname_info",
+              "expr": "100 * avg by (instance) (rate(node_cpu_seconds_total{mode=\"steal\"}[5m])) * on(instance) group_left(nodename) node_uname_info{host_type=\"\"}",
               "refId": "A",
               "legendFormat": "{{nodename}}",
               "instant": false,
@@ -1047,7 +1023,7 @@ data:
                 "type": "prometheus",
                 "uid": "prometheus"
               },
-              "expr": "(100 * rate(node_disk_io_time_seconds_total{device=~\"vd[a-z]+|sd[a-z]+|nvme[0-9]+n[0-9]+\"}[5m]) * on(instance) group_left(nodename) node_uname_info) * on(instance, device) group_left(role) label_replace(label_replace(label_replace(label_replace(node_disk_info, \"role\", \"OS\", \"device\", \"vda\"), \"role\", \"Longhorn 저장소\", \"serial\", \"longhorn\"), \"role\", \"/var\", \"serial\", \"var\"), \"role\", \"물리 디스크\", \"device\", \"nvme.*\") unless on(instance, device) node_disk_info{path=~\".*longhorn:pvc-.*\"}",
+              "expr": "(100 * rate(node_disk_io_time_seconds_total{device=~\"vd[a-z]+|sd[a-z]+|nvme[0-9]+n[0-9]+\"}[5m]) * on(instance) group_left(nodename) node_uname_info{host_type=\"\"}) * on(instance, device) group_left(role) label_replace(label_replace(label_replace(label_replace(node_disk_info, \"role\", \"OS\", \"device\", \"vda\"), \"role\", \"Longhorn 저장소\", \"serial\", \"longhorn\"), \"role\", \"/var\", \"serial\", \"var\"), \"role\", \"물리 디스크\", \"device\", \"nvme.*\") unless on(instance, device) node_disk_info{path=~\".*longhorn:pvc-.*\"}",
               "refId": "A",
               "legendFormat": "{{nodename}} {{role}} ({{device}})",
               "instant": false,
@@ -1058,7 +1034,7 @@ data:
                 "type": "prometheus",
                 "uid": "prometheus"
               },
-              "expr": "(100 * rate(node_disk_io_time_seconds_total{device=~\"vd[a-z]+|sd[a-z]+|nvme[0-9]+n[0-9]+\"}[5m]) * on(instance) group_left(nodename) node_uname_info) * on(instance, device) group_left(volumename) label_replace(node_disk_info{path=~\".*longhorn:pvc-.*\"}, \"volumename\", \"$1\", \"path\", \".*longhorn:(pvc-.*)-lun-.*\") * on(volumename) group_left(namespace, persistentvolumeclaim) kube_persistentvolumeclaim_info",
+              "expr": "(100 * rate(node_disk_io_time_seconds_total{device=~\"vd[a-z]+|sd[a-z]+|nvme[0-9]+n[0-9]+\"}[5m]) * on(instance) group_left(nodename) node_uname_info{host_type=\"\"}) * on(instance, device) group_left(volumename) label_replace(node_disk_info{path=~\".*longhorn:pvc-.*\"}, \"volumename\", \"$1\", \"path\", \".*longhorn:(pvc-.*)-lun-.*\") * on(volumename) group_left(namespace, persistentvolumeclaim) kube_persistentvolumeclaim_info",
               "refId": "B",
               "legendFormat": "{{nodename}} PVC {{namespace}}/{{persistentvolumeclaim}} ({{device}})",
               "instant": false,
@@ -1118,7 +1094,7 @@ data:
                 "type": "prometheus",
                 "uid": "prometheus"
               },
-              "expr": "((rate(node_disk_read_bytes_total{device=~\"vd[a-z]+|sd[a-z]+|nvme[0-9]+n[0-9]+\"}[5m]) + rate(node_disk_written_bytes_total{device=~\"vd[a-z]+|sd[a-z]+|nvme[0-9]+n[0-9]+\"}[5m])) * on(instance) group_left(nodename) node_uname_info) * on(instance, device) group_left(role) label_replace(label_replace(label_replace(label_replace(node_disk_info, \"role\", \"OS\", \"device\", \"vda\"), \"role\", \"Longhorn 저장소\", \"serial\", \"longhorn\"), \"role\", \"/var\", \"serial\", \"var\"), \"role\", \"물리 디스크\", \"device\", \"nvme.*\") unless on(instance, device) node_disk_info{path=~\".*longhorn:pvc-.*\"}",
+              "expr": "((rate(node_disk_read_bytes_total{device=~\"vd[a-z]+|sd[a-z]+|nvme[0-9]+n[0-9]+\"}[5m]) + rate(node_disk_written_bytes_total{device=~\"vd[a-z]+|sd[a-z]+|nvme[0-9]+n[0-9]+\"}[5m])) * on(instance) group_left(nodename) node_uname_info{host_type=\"\"}) * on(instance, device) group_left(role) label_replace(label_replace(label_replace(label_replace(node_disk_info, \"role\", \"OS\", \"device\", \"vda\"), \"role\", \"Longhorn 저장소\", \"serial\", \"longhorn\"), \"role\", \"/var\", \"serial\", \"var\"), \"role\", \"물리 디스크\", \"device\", \"nvme.*\") unless on(instance, device) node_disk_info{path=~\".*longhorn:pvc-.*\"}",
               "refId": "A",
               "legendFormat": "{{nodename}} {{role}} ({{device}})",
               "instant": false,
@@ -1129,7 +1105,7 @@ data:
                 "type": "prometheus",
                 "uid": "prometheus"
               },
-              "expr": "((rate(node_disk_read_bytes_total{device=~\"vd[a-z]+|sd[a-z]+|nvme[0-9]+n[0-9]+\"}[5m]) + rate(node_disk_written_bytes_total{device=~\"vd[a-z]+|sd[a-z]+|nvme[0-9]+n[0-9]+\"}[5m])) * on(instance) group_left(nodename) node_uname_info) * on(instance, device) group_left(volumename) label_replace(node_disk_info{path=~\".*longhorn:pvc-.*\"}, \"volumename\", \"$1\", \"path\", \".*longhorn:(pvc-.*)-lun-.*\") * on(volumename) group_left(namespace, persistentvolumeclaim) kube_persistentvolumeclaim_info",
+              "expr": "((rate(node_disk_read_bytes_total{device=~\"vd[a-z]+|sd[a-z]+|nvme[0-9]+n[0-9]+\"}[5m]) + rate(node_disk_written_bytes_total{device=~\"vd[a-z]+|sd[a-z]+|nvme[0-9]+n[0-9]+\"}[5m])) * on(instance) group_left(nodename) node_uname_info{host_type=\"\"}) * on(instance, device) group_left(volumename) label_replace(node_disk_info{path=~\".*longhorn:pvc-.*\"}, \"volumename\", \"$1\", \"path\", \".*longhorn:(pvc-.*)-lun-.*\") * on(volumename) group_left(namespace, persistentvolumeclaim) kube_persistentvolumeclaim_info",
               "refId": "B",
               "legendFormat": "{{nodename}} PVC {{namespace}}/{{persistentvolumeclaim}} ({{device}})",
               "instant": false,
@@ -1269,6 +1245,716 @@ data:
             "sortOrder": "Descending",
             "enableLogDetails": true
           }
+        }
+      ]
+    }
+  host-metrics.json: |
+    {
+      "uid": "host-metrics",
+      "title": "물리 호스트 메트릭",
+      "tags": [
+        "custom",
+        "host",
+        "temperature"
+      ],
+      "timezone": "browser",
+      "schemaVersion": 39,
+      "version": 1,
+      "editable": true,
+      "refresh": "1m",
+      "time": {
+        "from": "now-1h",
+        "to": "now"
+      },
+      "templating": {
+        "list": [
+          {
+            "name": "physical_host",
+            "label": "물리 호스트",
+            "type": "query",
+            "datasource": {
+              "type": "loki",
+              "uid": "loki"
+            },
+            "query": {
+              "type": 1,
+              "label": "node",
+              "stream": "{job=\"system-journal\", host_type=\"physical\"}",
+              "refId": "physical_host"
+            },
+            "refresh": 2,
+            "sort": 1,
+            "multi": true,
+            "includeAll": true,
+            "allValue": ".*",
+            "current": {
+              "text": "All",
+              "value": "$__all"
+            }
+          },
+          {
+            "name": "unit",
+            "label": "서비스",
+            "type": "query",
+            "datasource": {
+              "type": "loki",
+              "uid": "loki"
+            },
+            "query": {
+              "type": 1,
+              "label": "unit",
+              "stream": "{job=\"system-journal\", host_type=\"physical\"}",
+              "refId": "unit"
+            },
+            "refresh": 2,
+            "sort": 1,
+            "multi": true,
+            "includeAll": true,
+            "allValue": ".*",
+            "current": {
+              "text": "All",
+              "value": "$__all"
+            }
+          },
+          {
+            "name": "level",
+            "label": "심각도",
+            "type": "custom",
+            "query": "전체 : .*, 오류 이상 : emerg|alert|crit|error, 경고 이상 : emerg|alert|crit|error|warning",
+            "options": [
+              {
+                "text": "전체",
+                "value": ".*",
+                "selected": true
+              },
+              {
+                "text": "오류 이상",
+                "value": "emerg|alert|crit|error",
+                "selected": false
+              },
+              {
+                "text": "경고 이상",
+                "value": "emerg|alert|crit|error|warning",
+                "selected": false
+              }
+            ],
+            "current": {
+              "text": "전체",
+              "value": ".*"
+            },
+            "multi": false,
+            "includeAll": false
+          }
+        ]
+      },
+      "annotations": {
+        "list": []
+      },
+      "panels": [
+        {
+          "id": 1,
+          "type": "stat",
+          "title": "현재 CPU 온도",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "x": 0,
+            "y": 0,
+            "w": 8,
+            "h": 4
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "max by (nodename) (node_hwmon_temp_celsius{host_type=\"physical\"} * on(instance, chip) group_left(chip_name) node_hwmon_chip_names{chip_name=\"k10temp\"} * on(instance) group_left(nodename) node_uname_info{host_type=\"physical\"})",
+              "refId": "A",
+              "legendFormat": "{{nodename}}",
+              "instant": true,
+              "range": false
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "celsius",
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "green",
+                    "value": null
+                  },
+                  {
+                    "color": "yellow",
+                    "value": 75
+                  },
+                  {
+                    "color": "red",
+                    "value": 90
+                  }
+                ]
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ],
+              "fields": "",
+              "values": false
+            },
+            "colorMode": "value",
+            "graphMode": "none",
+            "textMode": "auto"
+          }
+        },
+        {
+          "id": 2,
+          "type": "stat",
+          "title": "현재 NVMe 온도",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "x": 8,
+            "y": 0,
+            "w": 8,
+            "h": 4
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "max by (nodename) (node_hwmon_temp_celsius{host_type=\"physical\",sensor=\"temp1\"} * on(instance, chip) group_left(chip_name) node_hwmon_chip_names{chip_name=\"nvme\"} * on(instance) group_left(nodename) node_uname_info{host_type=\"physical\"})",
+              "refId": "A",
+              "legendFormat": "{{nodename}}",
+              "instant": true,
+              "range": false
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "celsius",
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "green",
+                    "value": null
+                  },
+                  {
+                    "color": "yellow",
+                    "value": 65
+                  },
+                  {
+                    "color": "red",
+                    "value": 80
+                  }
+                ]
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ],
+              "fields": "",
+              "values": false
+            },
+            "colorMode": "value",
+            "graphMode": "none",
+            "textMode": "auto"
+          }
+        },
+        {
+          "id": 3,
+          "type": "stat",
+          "title": "현재 GPU(내장) 온도",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "x": 16,
+            "y": 0,
+            "w": 8,
+            "h": 4
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "max by (nodename) (node_hwmon_temp_celsius{host_type=\"physical\",sensor=\"temp1\"} * on(instance, chip) group_left(chip_name) node_hwmon_chip_names{chip_name=\"amdgpu\"} * on(instance) group_left(nodename) node_uname_info{host_type=\"physical\"})",
+              "refId": "A",
+              "legendFormat": "{{nodename}}",
+              "instant": true,
+              "range": false
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "celsius",
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "green",
+                    "value": null
+                  },
+                  {
+                    "color": "yellow",
+                    "value": 75
+                  },
+                  {
+                    "color": "red",
+                    "value": 90
+                  }
+                ]
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ],
+              "fields": "",
+              "values": false
+            },
+            "colorMode": "value",
+            "graphMode": "none",
+            "textMode": "auto"
+          }
+        },
+        {
+          "id": 4,
+          "type": "timeseries",
+          "title": "CPU 온도",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "x": 0,
+            "y": 4,
+            "w": 12,
+            "h": 8
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "max by (nodename) (node_hwmon_temp_celsius{host_type=\"physical\"} * on(instance, chip) group_left(chip_name) node_hwmon_chip_names{chip_name=\"k10temp\"} * on(instance) group_left(nodename) node_uname_info{host_type=\"physical\"})",
+              "refId": "A",
+              "legendFormat": "{{nodename}}",
+              "instant": false,
+              "range": true
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "celsius",
+              "custom": {
+                "lineWidth": 1,
+                "fillOpacity": 10
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "list",
+              "placement": "bottom",
+              "showLegend": true
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          }
+        },
+        {
+          "id": 5,
+          "type": "timeseries",
+          "title": "NVMe 온도",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "x": 12,
+            "y": 4,
+            "w": 12,
+            "h": 8
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "max by (nodename) (node_hwmon_temp_celsius{host_type=\"physical\",sensor=\"temp1\"} * on(instance, chip) group_left(chip_name) node_hwmon_chip_names{chip_name=\"nvme\"} * on(instance) group_left(nodename) node_uname_info{host_type=\"physical\"})",
+              "refId": "A",
+              "legendFormat": "{{nodename}}",
+              "instant": false,
+              "range": true
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "celsius",
+              "custom": {
+                "lineWidth": 1,
+                "fillOpacity": 10
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "list",
+              "placement": "bottom",
+              "showLegend": true
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          }
+        },
+        {
+          "id": 6,
+          "type": "timeseries",
+          "title": "GPU(내장) 온도",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "x": 0,
+            "y": 12,
+            "w": 12,
+            "h": 8
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "max by (nodename) (node_hwmon_temp_celsius{host_type=\"physical\",sensor=\"temp1\"} * on(instance, chip) group_left(chip_name) node_hwmon_chip_names{chip_name=\"amdgpu\"} * on(instance) group_left(nodename) node_uname_info{host_type=\"physical\"})",
+              "refId": "A",
+              "legendFormat": "{{nodename}}",
+              "instant": false,
+              "range": true
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "celsius",
+              "custom": {
+                "lineWidth": 1,
+                "fillOpacity": 10
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "list",
+              "placement": "bottom",
+              "showLegend": true
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          }
+        },
+        {
+          "id": 7,
+          "type": "timeseries",
+          "title": "메인보드(ACPI) 온도 · 센서가 있는 host만",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "x": 12,
+            "y": 12,
+            "w": 12,
+            "h": 8
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "max by (nodename) (node_hwmon_temp_celsius{host_type=\"physical\"} * on(instance, chip) group_left(chip_name) node_hwmon_chip_names{chip_name=\"acpitz\"} * on(instance) group_left(nodename) node_uname_info{host_type=\"physical\"})",
+              "refId": "A",
+              "legendFormat": "{{nodename}}",
+              "instant": false,
+              "range": true
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "celsius",
+              "custom": {
+                "lineWidth": 1,
+                "fillOpacity": 10
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "list",
+              "placement": "bottom",
+              "showLegend": true
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          }
+        },
+        {
+          "id": 8,
+          "type": "timeseries",
+          "title": "CPU 사용률 (%)",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "x": 0,
+            "y": 20,
+            "w": 12,
+            "h": 8
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "100 * (1 - avg by (instance) (rate(node_cpu_seconds_total{mode=\"idle\"}[5m]))) * on(instance) group_left(nodename) node_uname_info{host_type=\"physical\"}",
+              "refId": "A",
+              "legendFormat": "{{nodename}}",
+              "instant": false,
+              "range": true
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "percent",
+              "custom": {
+                "lineWidth": 1,
+                "fillOpacity": 10
+              },
+              "min": 0,
+              "max": 100
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "list",
+              "placement": "bottom",
+              "showLegend": true
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          }
+        },
+        {
+          "id": 9,
+          "type": "timeseries",
+          "title": "메모리 사용률 (%)",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "x": 12,
+            "y": 20,
+            "w": 12,
+            "h": 8
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "100 * (1 - node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes) * on(instance) group_left(nodename) node_uname_info{host_type=\"physical\"}",
+              "refId": "A",
+              "legendFormat": "{{nodename}}",
+              "instant": false,
+              "range": true
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "percent",
+              "custom": {
+                "lineWidth": 1,
+                "fillOpacity": 10
+              },
+              "min": 0,
+              "max": 100
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "list",
+              "placement": "bottom",
+              "showLegend": true
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          }
+        },
+        {
+          "id": 10,
+          "type": "timeseries",
+          "title": "Disk 사용 시간 (%)",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "x": 0,
+            "y": 28,
+            "w": 12,
+            "h": 8
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "100 * rate(node_disk_io_time_seconds_total{device=~\"nvme[0-9]+n[0-9]+\"}[5m]) * on(instance) group_left(nodename) node_uname_info{host_type=\"physical\"}",
+              "refId": "A",
+              "legendFormat": "{{nodename}} {{device}}",
+              "instant": false,
+              "range": true
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "percent",
+              "custom": {
+                "lineWidth": 1,
+                "fillOpacity": 10
+              },
+              "min": 0,
+              "max": 100
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "list",
+              "placement": "bottom",
+              "showLegend": true
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          },
+          "transformations": [
+            {
+              "id": "renameByRegex",
+              "options": {
+                "regex": "/prometheus-\\S+-db-prometheus-\\S+/",
+                "renamePattern": "prometheus"
+              }
+            }
+          ]
+        },
+        {
+          "id": 11,
+          "type": "timeseries",
+          "title": "Disk 읽기+쓰기 처리량",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "x": 12,
+            "y": 28,
+            "w": 12,
+            "h": 8
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "prometheus",
+                "uid": "prometheus"
+              },
+              "expr": "((rate(node_disk_read_bytes_total{device=~\"nvme[0-9]+n[0-9]+\"}[5m]) + rate(node_disk_written_bytes_total{device=~\"nvme[0-9]+n[0-9]+\"}[5m])) * on(instance) group_left(nodename) node_uname_info{host_type=\"physical\"})",
+              "refId": "A",
+              "legendFormat": "{{nodename}} {{device}}",
+              "instant": false,
+              "range": true
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "binBps",
+              "custom": {
+                "lineWidth": 1,
+                "fillOpacity": 10
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "list",
+              "placement": "bottom",
+              "showLegend": true
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          },
+          "transformations": [
+            {
+              "id": "renameByRegex",
+              "options": {
+                "regex": "/prometheus-\\S+-db-prometheus-\\S+/",
+                "renamePattern": "prometheus"
+              }
+            }
+          ]
         },
         {
           "id": 12,
@@ -1277,7 +1963,7 @@ data:
           "collapsed": false,
           "gridPos": {
             "x": 0,
-            "y": 48,
+            "y": 36,
             "w": 24,
             "h": 1
           },
@@ -1294,7 +1980,7 @@ data:
           },
           "gridPos": {
             "x": 0,
-            "y": 49,
+            "y": 37,
             "w": 24,
             "h": 7
           },
@@ -1350,7 +2036,7 @@ data:
           },
           "gridPos": {
             "x": 0,
-            "y": 56,
+            "y": 44,
             "w": 24,
             "h": 12
           },
