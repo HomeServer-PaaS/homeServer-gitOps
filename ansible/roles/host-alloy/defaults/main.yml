@@ -1,0 +1,6 @@
+---
+# Same Alloy version as the cluster DaemonSet (grafana/alloy chart 1.17.0).
+host_alloy_package_version: 1.23.0-1
+# Base URL of the log receiver in the cluster: http://<wired address of a node>:<NodePort>.
+# Set it in the ignored production inventory.
+host_alloy_receiver_url: ""

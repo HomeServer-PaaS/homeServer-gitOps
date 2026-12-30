@@ -21,3 +21,6 @@ node_supported_release: noble
 node_supported_major_version: "24"
 node_minimum_memory_mb: 2000
 node_minimum_root_disk_mb: 10240
+
+# Log receiver in the cluster (Service alloy-host-logs). Used by host-alloy.yml.
+host_alloy_receiver_url: http://198.51.100.10:31350
