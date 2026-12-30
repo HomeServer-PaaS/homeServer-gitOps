@@ -59,13 +59,29 @@
     group: root
     mode: "0644"
 
+# Refresh only the Grafana index. A broken unrelated repository on the host (for example an expired
+# signing key) must not block this role, and its index stays as it is.
+- name: Refresh the Grafana package index
+  ansible.builtin.command:
+    argv:
+      - apt-get
+      - update
+      - -o
+      - Dir::Etc::sourcelist=/etc/apt/sources.list.d/grafana.list
+      - -o
+      - Dir::Etc::sourceparts=-
+      - -o
+      - APT::Get::List-Cleanup=0
+      - -o
+      - APT::Update::Error-Mode=any
+  changed_when: false
+
 # The package creates the alloy user (groups adm and systemd-journal) and does not start the service.
 - name: Install the Alloy package
   ansible.builtin.apt:
     name: "alloy={{ host_alloy_package_version }}"
     state: present
     install_recommends: false
-    update_cache: true
 
 - name: Write the Alloy configuration
   ansible.builtin.template:
