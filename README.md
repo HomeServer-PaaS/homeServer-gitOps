@@ -115,14 +115,16 @@ kubectl label node wk-04 node.longhorn.io/create-default-disk=config
 
 물리 호스트의 node-exporter는 유선 브리지(`br-wired`) 주소에서만 9100을 엽니다. Prometheus는 이 주소를 `prometheus-host-targets` Secret의 수집 설정으로 읽습니다. 수집 결과는 VM과 같은 `job="node-exporter"`로 모이고, 물리 호스트에는 `host_type="physical"` 라벨이 붙습니다.
 
-Alloy는 노드의 `/var/log/pods`를 읽기 전용으로 읽어 Loki로 보냅니다. Loki 라벨은 `cluster`(`homeserver`), `namespace`, `app`, `pod`, `container`, `node`만 씁니다. 3일이 지난 로그는 Loki compactor가 지웁니다. Grafana에는 `Loki` 데이터소스가 추가되어 Explore에서 `{namespace="self-introduction"}`처럼 검색합니다.
+Alloy는 노드의 Pod 로그(`/var/log/pods`)와 시스템 로그(`/var/log/journal`)를 읽기 전용으로 읽어 Loki로 보냅니다. Pod 로그의 Loki 라벨은 `cluster`(`homeserver`), `namespace`, `app`, `pod`, `container`, `node`만 씁니다. 3일이 지난 로그는 Loki compactor가 지웁니다. Grafana에는 `Loki` 데이터소스가 추가되어 Explore에서 `{namespace="self-introduction"}`처럼 검색합니다.
+
+시스템 로그의 Loki 라벨은 `cluster`, `job`(`system-journal`), `host_type`(`vm`, `physical`), `node`, `unit`(systemd 서비스), `level`(심각도)만 씁니다. VM 노드 로그는 `{job="system-journal", host_type="vm"}`, 물리 호스트 로그는 `{job="system-journal", host_type="physical"}`로 검색합니다. 지금은 VM 노드의 로그만 수집하고, 물리 호스트 로그는 아직 수집하지 않습니다. kubelet과 containerd는 오류도 journal에 `info`로 남기므로 Alloy가 본문을 보고 `level`을 `error`나 `warning`으로 바꿉니다.
 
 Grafana의 차트 기본 대시보드는 `defaultDashboardsEnabled: false`로 배포하지 않습니다. 직접 만든 대시보드는 `infrastructure/observability/dashboards/grafana-custom-dashboards.yaml`의 ConfigMap 하나에 모으고, `observability-dashboards` Application이 동기화합니다. 대시보드는 `data`의 `이름.json` 항목 하나입니다. Grafana 사이드카가 `grafana_dashboard: "1"` 라벨이 붙은 ConfigMap을 찾아 JSON을 읽습니다. Grafana는 영구 저장소가 없고 UI 저장도 막혀 있으므로, UI에서 만든 대시보드는 JSON으로 내보내 이 ConfigMap에 넣어야 남습니다. ConfigMap 데이터는 1MiB를 넘을 수 없어서, 넘으면 ConfigMap을 나누고 같은 라벨을 붙입니다. 직접 만든 대시보드에는 모두 `custom` 태그를 붙여 Grafana 목록에서 태그로 걸러 볼 수 있습니다.
 
 | 대시보드 | 내용 |
 |---|---|
 | 굶지마MZ 로그·메트릭 | `dont-starve-mz` 네임스페이스의 Pod 상태·재시작·CPU·메모리·PVC 사용률과 Pod 로그 |
-| 노드·호스트 메트릭 | VM 노드와 물리 호스트의 CPU·메모리·CPU Steal·Disk 사용 시간·Disk 처리량, 노드 Ready 상태 |
+| 노드·호스트 메트릭 | VM 노드와 물리 호스트의 CPU·메모리·CPU Steal·Disk 사용 시간·Disk 처리량, 노드 Ready 상태, 시스템 로그(VM 노드와 물리 호스트 영역을 나눔) |
 | 미들웨어 (Longhorn·Traefik·CoreDNS·API Server) | Longhorn Volume·Disk 상태와 IOPS·지연, Traefik 요청 수·5xx 비율·지연, CoreDNS 요청·지연, kube-apiserver 요청·지연 |
 
 Traefik 메트릭은 Traefik 차트 values의 `metrics.prometheus.service`·`serviceMonitor`로 수집합니다. 메트릭 Service `traefik-metrics`와 ServiceMonitor `traefik`이 `traefik` 네임스페이스에 만들어지고, Prometheus가 이를 찾아 수집합니다. 이 변경으로 Traefik Pod 어노테이션(`prometheus.io/*`)이 사라져 Traefik Pod가 롤링 업데이트됩니다.
@@ -196,7 +198,7 @@ kubectl -n monitoring port-forward svc/kube-prometheus-stack-alertmanager 9093:9
 | `observability-rules` | `infrastructure/observability/rules` | 자동 동기화 · prune · self-heal | 직접 만든 알림 규칙 (`monitoring` 네임스페이스) |
 | `observability-dashboards` | `infrastructure/observability/dashboards` | 자동 동기화 · prune · self-heal · server-side apply | 직접 만든 Grafana 대시보드 (`monitoring` 네임스페이스) |
 | `loki` | Helm chart `7.8.0` + `infrastructure/observability/loki/values.yaml` | 자동 동기화 · prune · self-heal | 로그 저장 (`monitoring` 네임스페이스) |
-| `alloy` | Helm chart `1.17.0` + `infrastructure/observability/alloy/values.yaml` | 자동 동기화 · prune · self-heal | 노드별 Pod 로그 수집 (`monitoring` 네임스페이스) |
+| `alloy` | Helm chart `1.17.0` + `infrastructure/observability/alloy/values.yaml` | 자동 동기화 · prune · self-heal | 노드별 Pod 로그·시스템 로그 수집 (`monitoring` 네임스페이스) |
 
 표에는 핵심 인프라 Application을 적었습니다.
 앱 workload Application은 게시된 image identity를 포함하는 앱별 GitOps PR로 추가할 수 있습니다.
