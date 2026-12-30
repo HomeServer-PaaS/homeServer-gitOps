@@ -30,3 +30,18 @@ defaultSettings:
   taintToleration: "workload=observability:NoSchedule"
   # 디스크 선택자가 없는 볼륨(DB 등)의 복제본이 태그 붙은 디스크(wk-04)로 가지 않게 한다.
   allowEmptyDiskSelectorVolume: false
+# Prometheus가 longhorn-backend Service(manager 포트 9500)로 Longhorn 메트릭을 수집하게 한다.
+metrics:
+  serviceMonitor:
+    enabled: true
+networkPolicies:
+  # 9500은 Longhorn Manager REST API도 제공하므로, 현재 Prometheus Pod만 허용한다.
+  # namespaceSelector와 podSelector를 한 항목에 두어 AND 조건으로 묶는다.
+  metricsScrapeSources:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: monitoring
+      podSelector:
+        matchLabels:
+          app.kubernetes.io/name: prometheus
+          app.kubernetes.io/instance: kube-prometheus-stack-prometheus
