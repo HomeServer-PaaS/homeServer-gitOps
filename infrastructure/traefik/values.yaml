@@ -9,3 +9,13 @@ providers:
 service:
   spec:
     type: ClusterIP
+# Traefik은 메트릭을 이미 내보낸다. Prometheus가 수집하도록 메트릭 Service와 ServiceMonitor를 만든다.
+# ServiceMonitor CRD는 kube-prometheus-stack이 설치한다. CRD 확인은 끄고,
+# CRD가 아직 없으면 Argo CD가 dry-run을 건너뛴다. (argocd/apps/traefik.yaml)
+metrics:
+  prometheus:
+    service:
+      enabled: true
+    serviceMonitor:
+      enabled: true
+    disableAPICheck: true

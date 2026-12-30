@@ -24,3 +24,5 @@ spec:
       selfHeal: true
     syncOptions:
       - CreateNamespace=true
+      # ServiceMonitor CRD는 kube-prometheus-stack이 설치한다. CRD가 아직 없어도 Traefik 배포는 막지 않는다.
+      - SkipDryRunOnMissingResource=true
