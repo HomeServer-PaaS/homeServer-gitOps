@@ -117,6 +117,13 @@ kubectl label node wk-04 node.longhorn.io/create-default-disk=config
 
 Alloy는 노드의 `/var/log/pods`를 읽기 전용으로 읽어 Loki로 보냅니다. Loki 라벨은 `cluster`(`homeserver`), `namespace`, `app`, `pod`, `container`, `node`만 씁니다. 3일이 지난 로그는 Loki compactor가 지웁니다. Grafana에는 `Loki` 데이터소스가 추가되어 Explore에서 `{namespace="self-introduction"}`처럼 검색합니다.
 
+Grafana의 차트 기본 대시보드는 `defaultDashboardsEnabled: false`로 배포하지 않습니다. 직접 만든 대시보드는 `infrastructure/observability/dashboards/grafana-custom-dashboards.yaml`의 ConfigMap 하나에 모으고, `observability-dashboards` Application이 동기화합니다. 대시보드는 `data`의 `이름.json` 항목 하나입니다. Grafana 사이드카가 `grafana_dashboard: "1"` 라벨이 붙은 ConfigMap을 찾아 JSON을 읽습니다. Grafana는 영구 저장소가 없고 UI 저장도 막혀 있으므로, UI에서 만든 대시보드는 JSON으로 내보내 이 ConfigMap에 넣어야 남습니다. ConfigMap 데이터는 1MiB를 넘을 수 없어서, 넘으면 ConfigMap을 나누고 같은 라벨을 붙입니다.
+
+| 대시보드 | 내용 |
+|---|---|
+| 굶지마MZ 로그·메트릭 | `dont-starve-mz` 네임스페이스의 Pod 상태·재시작·CPU·메모리·PVC 사용률과 Pod 로그 |
+| 노드·호스트 메트릭 | VM 노드와 물리 호스트의 CPU·메모리·CPU Steal·Disk 사용 시간·Disk 처리량, 노드 Ready 상태 |
+
 Slack에는 `severity="critical"`이고 `notify="slack"` 라벨이 붙은 알림만 갑니다. 차트 기본 규칙과 `warning`은 Slack으로 보내지 않고 Prometheus `ALERTS` 시계열에만 남깁니다. controller-manager·scheduler·etcd·kube-proxy는 메트릭을 `127.0.0.1`에만 열기 때문에 수집하지 않습니다.
 
 직접 만든 알림 규칙은 `infrastructure/observability/rules/`에 있고 `observability-rules` Application이 동기화합니다. 이름은 차트 기본 규칙과 겹치지 않게 `HomeServer`로 시작합니다.
@@ -184,6 +191,7 @@ kubectl -n monitoring port-forward svc/kube-prometheus-stack-alertmanager 9093:9
 | `calico-network` | `infrastructure/calico` | self-heal · prune 끔 · server-side apply | `Installation/default`의 노드 주소 탐지 |
 | `kube-prometheus-stack` | Helm chart `96.10.0` + `infrastructure/observability/kube-prometheus-stack/values.yaml` | 자동 동기화 · prune · self-heal · server-side apply | 메트릭·알림 (`monitoring` 네임스페이스) |
 | `observability-rules` | `infrastructure/observability/rules` | 자동 동기화 · prune · self-heal | 직접 만든 알림 규칙 (`monitoring` 네임스페이스) |
+| `observability-dashboards` | `infrastructure/observability/dashboards` | 자동 동기화 · prune · self-heal · server-side apply | 직접 만든 Grafana 대시보드 (`monitoring` 네임스페이스) |
 | `loki` | Helm chart `7.8.0` + `infrastructure/observability/loki/values.yaml` | 자동 동기화 · prune · self-heal | 로그 저장 (`monitoring` 네임스페이스) |
 | `alloy` | Helm chart `1.17.0` + `infrastructure/observability/alloy/values.yaml` | 자동 동기화 · prune · self-heal | 노드별 Pod 로그 수집 (`monitoring` 네임스페이스) |
 
