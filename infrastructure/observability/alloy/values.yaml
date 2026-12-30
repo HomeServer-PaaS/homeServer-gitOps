@@ -1,6 +1,7 @@
 # Alloy 1.17.0 (Alloy v1.23.0) values.
 # 노드마다 하나씩(DaemonSet) 떠서 그 노드의 Pod 로그 파일(/var/log/pods)과
 # 시스템 로그(/var/log/journal)를 읽고 Loki로 보낸다.
+# 물리 호스트의 Alloy가 보내는 시스템 로그도 받아서 Loki로 넘긴다.
 alloy:
   # 사용 통계를 Grafana Labs로 보내지 않는다.
   enableReporting: false
@@ -169,6 +170,18 @@ alloy:
         forward_to = [loki.write.loki.receiver]
       }
 
+      // 물리 호스트의 Alloy(ansible/playbooks/host-alloy.yml)가 보내는 로그를 받는다. 받기만 하고 조회는 안 된다.
+      // job, host_type, node, unit, level 라벨은 호스트에서 붙여 보낸다.
+      loki.source.api "hosts" {
+        http {
+          listen_address = "0.0.0.0"
+          listen_port    = 3500
+        }
+        // 받은 시각이 아니라 로그가 생긴 시각을 쓴다.
+        use_incoming_timestamp = true
+        forward_to             = [loki.write.loki.receiver]
+      }
+
       loki.write "loki" {
         endpoint {
           url = "http://loki.monitoring.svc.cluster.local:3100/loki/api/v1/push"
@@ -189,3 +202,44 @@ controller:
         hostPath:
           path: /var/lib/alloy
           type: DirectoryOrCreate
+
+# Alloy Pod로 들어오는 접속을 제한한다. 로그 수신 포트(3500)는 유선 내부망에서만 받는다.
+networkPolicy:
+  enabled: true
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - ipBlock:
+            cidr: 192.168.10.0/24
+      ports:
+        - port: 3500
+          protocol: TCP
+    # Alloy 메트릭·UI(12345), 설정 리로더 메트릭(8080)은 클러스터 안에서만 쓴다. (Service가 ClusterIP)
+    - ports:
+        - port: 12345
+          protocol: TCP
+        - port: 8080
+          protocol: TCP
+  egress: null
+
+extraObjects:
+  # 물리 호스트가 로그를 보내는 입구. 차트의 Service를 NodePort로 바꾸면 12345도 함께 열리므로 따로 둔다.
+  - apiVersion: v1
+    kind: Service
+    metadata:
+      name: alloy-host-logs
+      namespace: monitoring
+    spec:
+      type: NodePort
+      # 접속한 노드의 Alloy가 받는다. 출발지 주소가 그대로 남아 NetworkPolicy로 거를 수 있다.
+      externalTrafficPolicy: Local
+      selector:
+        app.kubernetes.io/name: alloy
+        app.kubernetes.io/instance: alloy
+      ports:
+        - name: loki-push
+          port: 3500
+          targetPort: 3500
+          nodePort: 31350
+          protocol: TCP

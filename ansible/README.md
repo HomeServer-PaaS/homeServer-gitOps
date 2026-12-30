@@ -30,6 +30,7 @@
 | 7 | [join-worker.yml](playbooks/join-worker.yml) | Worker VM 한 대를 명시한 새 VM Control Plane에 가입 |
 | 8 | [verify-node.yml](playbooks/verify-node.yml) | Node/IP/API/kubelet/Pod 상태 및 Worker 간 Pod 통신 확인 |
 | 9 | [host-node-exporter.yml](playbooks/host-node-exporter.yml) | 물리 호스트 한 대에 node-exporter 설치 (유선 브리지 주소에서만 수신) |
+| 10 | [host-alloy.yml](playbooks/host-alloy.yml) | 물리 호스트 한 대에 Alloy를 설치해 시스템 로그를 클러스터로 전송 |
 
 ## 🛡️ 안전장치와 범위
 
@@ -144,9 +145,26 @@ docker compose run --rm ansible ansible-playbook -i inventory/production/ \
 
 Prometheus 수집 대상 등록은 루트 `README.md`의 관측성 절을 참고하세요.
 
+### 7. 물리 호스트 Alloy
+
+[host-alloy.yml](playbooks/host-alloy.yml)은 물리 호스트 한 대에 Grafana apt 저장소의 `alloy` 패키지를 설치하고, systemd journal을 클러스터의 Alloy로 보냅니다. 클러스터에 `alloy-host-logs` Service가 먼저 배포되어 있어야 합니다. 수신 주소에 접속되지 않으면 호스트를 바꾸기 전에 중단합니다.
+
+| 항목 | 동작 |
+|---|---|
+| 전송 주소 | 운영 인벤토리의 `host_alloy_receiver_url` (`http://<노드 유선 주소>:<NodePort>`) |
+| 수신 포트 | 호스트에서 외부로 여는 포트 없음. Alloy 관리 화면은 `127.0.0.1:12345`만 사용하고, 다른 주소에서 열려 있으면 실패 |
+| apt 저장소 | Grafana 저장소에서는 `alloy`의 지정한 버전만 설치 허용 |
+| 권한 | `alloy` 사용자로 실행, `adm`·`systemd-journal` 그룹으로 journal을 읽음 |
+| 전송 실패 | 클러스터가 복구될 때까지 재시도하고 이어서 보냄 |
+
+```bash
+docker compose run --rm ansible ansible-playbook -i inventory/production/ \
+  playbooks/host-alloy.yml --limit hypervisor-a --ask-become-pass
+```
+
 ## 📁 저장소 구성과 로컬 검사
 
-`playbooks/`는 단계별 실행, `roles/`는 브리지·공통 OS·containerd·Kubernetes 패키지 준비·호스트 node-exporter, `inventory/example/`은 비배포용 예시입니다. CI는 예시 인벤토리를 이용한 문법·정적 검사만 수행하며 홈 호스트에는 접속하지 않습니다.
+`playbooks/`는 단계별 실행, `roles/`는 브리지·공통 OS·containerd·Kubernetes 패키지 준비·호스트 node-exporter·호스트 Alloy, `inventory/example/`은 비배포용 예시입니다. CI는 예시 인벤토리를 이용한 문법·정적 검사만 수행하며 홈 호스트에는 접속하지 않습니다.
 
 ```bash
 docker build -t homelab-ansible-check .

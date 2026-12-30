@@ -1,0 +1,67 @@
+// Managed by Ansible (host-alloy role). Local edits are overwritten.
+// Reads the systemd journal of this physical host and pushes it to the Alloy receiver in the cluster.
+// Labels match the VM journal labels in infrastructure/observability/alloy/values.yaml.
+// The receiver adds the cluster label.
+loki.relabel "journal" {
+  forward_to = []
+
+  // unit: systemd unit name, or the program name for entries without a unit.
+  rule {
+    source_labels = ["__journal__systemd_unit", "__journal_syslog_identifier"]
+    separator     = ";"
+    regex         = "^;*([^;]+).*$"
+    target_label  = "unit"
+  }
+  rule {
+    source_labels = ["__journal__transport"]
+    regex         = "kernel"
+    target_label  = "unit"
+    replacement   = "kernel"
+  }
+  // Merge names that carry a changing number, so the number of label values stays small.
+  rule {
+    source_labels = ["unit"]
+    regex         = "(session|run|docker|cri-containerd)-.+\\.(scope|service)"
+    target_label  = "unit"
+    replacement   = "$1.$2"
+  }
+  // machine-qemu\x2d3\x2dwk\x2d01.scope -> machine-qemu.scope
+  rule {
+    source_labels = ["unit"]
+    regex         = "machine-qemu.+\\.scope"
+    target_label  = "unit"
+    replacement   = "machine-qemu.scope"
+  }
+  rule {
+    source_labels = ["unit"]
+    regex         = "([^@]+)@.+\\.service"
+    target_label  = "unit"
+    replacement   = "$1@.service"
+  }
+  rule {
+    source_labels = ["__journal_priority_keyword"]
+    target_label  = "level"
+  }
+}
+
+loki.source.journal "system" {
+  path          = "/var/log/journal"
+  // On the first start or after a long stop, go back 24 hours at most.
+  max_age       = "24h"
+  relabel_rules = loki.relabel.journal.rules
+  labels        = {
+    job       = "system-journal",
+    host_type = "physical",
+    node      = constants.hostname,
+  }
+  forward_to = [loki.write.cluster.receiver]
+}
+
+loki.write "cluster" {
+  endpoint {
+    url = "{{ host_alloy_receiver_url }}/loki/api/v1/push"
+    // Keep retrying while the cluster is down (0 = no limit). Reading the journal waits meanwhile.
+    max_backoff_retries = 0
+    max_backoff_period  = "30s"
+  }
+}

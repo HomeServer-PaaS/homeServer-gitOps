@@ -1,0 +1,123 @@
+---
+- name: Require the log receiver URL
+  ansible.builtin.assert:
+    that:
+      - host_alloy_receiver_url is match('^http://[^/]+:[0-9]+$')
+    fail_msg: Set host_alloy_receiver_url (http://<node wired address>:<NodePort>) in the inventory.
+
+# The cluster side must be deployed first. Stop before changing the host when it is not reachable.
+- name: Check that the host can reach the log receiver
+  ansible.builtin.uri:
+    url: "{{ host_alloy_receiver_url }}/ready"
+    method: GET
+    timeout: 5
+  register: host_alloy_receiver
+  retries: 3
+  delay: 5
+  until: host_alloy_receiver.status == 200
+
+- name: Create the apt keyring directory
+  ansible.builtin.file:
+    path: /etc/apt/keyrings
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Download the Grafana apt signing key
+  ansible.builtin.get_url:
+    url: https://apt.grafana.com/gpg-full.key
+    dest: /etc/apt/keyrings/grafana.asc
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Add the Grafana apt repository
+  ansible.builtin.copy:
+    content: |
+      # Managed by Ansible (host-alloy role).
+      deb [signed-by=/etc/apt/keyrings/grafana.asc] https://apt.grafana.com stable main
+    dest: /etc/apt/sources.list.d/grafana.list
+    owner: root
+    group: root
+    mode: "0644"
+
+# This repository is only used for Alloy. Other Grafana packages must not replace Ubuntu packages.
+- name: Allow only the Alloy package from the Grafana repository
+  ansible.builtin.copy:
+    content: |
+      # Managed by Ansible (host-alloy role).
+      Package: *
+      Pin: origin apt.grafana.com
+      Pin-Priority: -1
+
+      Package: alloy
+      Pin: version {{ host_alloy_package_version }}
+      Pin-Priority: 1001
+    dest: /etc/apt/preferences.d/grafana
+    owner: root
+    group: root
+    mode: "0644"
+
+# The package creates the alloy user (groups adm and systemd-journal) and does not start the service.
+- name: Install the Alloy package
+  ansible.builtin.apt:
+    name: "alloy={{ host_alloy_package_version }}"
+    state: present
+    install_recommends: false
+    update_cache: true
+
+- name: Write the Alloy configuration
+  ansible.builtin.template:
+    src: config.alloy.j2
+    dest: /etc/alloy/config.alloy
+    owner: root
+    group: alloy
+    mode: "0640"
+    validate: /usr/bin/alloy validate %s
+  notify: Restart alloy
+
+# The HTTP server keeps its default listen address, 127.0.0.1:12345.
+- name: Turn off usage reporting
+  ansible.builtin.lineinfile:
+    path: /etc/default/alloy
+    regexp: ^CUSTOM_ARGS=
+    line: CUSTOM_ARGS="--disable-reporting"
+  notify: Restart alloy
+
+- name: Apply changed Alloy settings
+  ansible.builtin.meta: flush_handlers
+
+- name: Enable and start Alloy
+  ansible.builtin.systemd_service:
+    name: alloy
+    enabled: true
+    state: started
+
+- name: Check that Alloy delivers log entries to the receiver
+  ansible.builtin.uri:
+    url: http://127.0.0.1:12345/metrics
+    method: GET
+    return_content: true
+  register: host_alloy_metrics
+  retries: 12
+  delay: 5
+  until: >-
+    host_alloy_metrics.status == 200 and
+    host_alloy_metrics.content is search('(?m)^loki_write_sent_entries_total\{.*\} [1-9]')
+
+- name: Read the addresses Alloy listens on
+  ansible.builtin.command:
+    argv: [ss, -ltnpH]
+  register: host_alloy_listen
+  changed_when: false
+
+- name: Check that Alloy listens only on the loopback address
+  ansible.builtin.assert:
+    that:
+      - host_alloy_listen_addresses | length > 0
+      - host_alloy_listen_addresses | reject('match', '^127\.0\.0\.1:') | list | length == 0
+    fail_msg: "Unexpected listen addresses: {{ host_alloy_listen_addresses }}"
+  vars:
+    host_alloy_listen_addresses: >-
+      {{ host_alloy_listen.stdout_lines | select('search', '"alloy"') | map('split') | map(attribute=3) | list }}
