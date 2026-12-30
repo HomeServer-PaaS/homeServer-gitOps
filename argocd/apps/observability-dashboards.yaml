@@ -1,0 +1,21 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: observability-dashboards
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/HomeServer-PaaS/homeServer-gitOps.git
+    targetRevision: main
+    path: infrastructure/observability/dashboards
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: monitoring
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      # 대시보드 JSON이 커져도 last-applied 주석 크기 제한(256KiB)에 걸리지 않게 한다.
+      - ServerSideApply=true

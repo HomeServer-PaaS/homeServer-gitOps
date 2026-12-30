@@ -170,7 +170,10 @@ grafana:
     existingSecret: grafana-admin
     userKey: admin-user
     passwordKey: admin-password
-  # 상태를 저장하지 않는다. 대시보드·데이터소스는 Git(차트 ConfigMap)에서 읽는다.
+  # 차트 기본 대시보드는 배포하지 않는다.
+  # 직접 만든 대시보드는 별도 Application(observability-dashboards)이 ConfigMap으로 배포한다.
+  defaultDashboardsEnabled: false
+  # 상태를 저장하지 않는다. 대시보드·데이터소스는 Git(ConfigMap·차트 values)에서 읽는다.
   persistence:
     enabled: false
   # Loki(로그) 데이터소스. Loki는 별도 Application(loki)이 배포한다.
