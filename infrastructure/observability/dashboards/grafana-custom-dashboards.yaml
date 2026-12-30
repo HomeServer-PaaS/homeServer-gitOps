@@ -598,7 +598,109 @@ data:
         "to": "now"
       },
       "templating": {
-        "list": []
+        "list": [
+          {
+            "name": "vm_node",
+            "label": "VM 노드",
+            "type": "query",
+            "datasource": {
+              "type": "loki",
+              "uid": "loki"
+            },
+            "query": {
+              "type": 1,
+              "label": "node",
+              "stream": "{job=\"system-journal\", host_type=\"vm\"}",
+              "refId": "vm_node"
+            },
+            "refresh": 2,
+            "sort": 1,
+            "multi": true,
+            "includeAll": true,
+            "allValue": ".*",
+            "current": {
+              "text": "All",
+              "value": "$__all"
+            }
+          },
+          {
+            "name": "physical_host",
+            "label": "물리 호스트",
+            "type": "query",
+            "datasource": {
+              "type": "loki",
+              "uid": "loki"
+            },
+            "query": {
+              "type": 1,
+              "label": "node",
+              "stream": "{job=\"system-journal\", host_type=\"physical\"}",
+              "refId": "physical_host"
+            },
+            "refresh": 2,
+            "sort": 1,
+            "multi": true,
+            "includeAll": true,
+            "allValue": ".*",
+            "current": {
+              "text": "All",
+              "value": "$__all"
+            }
+          },
+          {
+            "name": "unit",
+            "label": "서비스",
+            "type": "query",
+            "datasource": {
+              "type": "loki",
+              "uid": "loki"
+            },
+            "query": {
+              "type": 1,
+              "label": "unit",
+              "stream": "{job=\"system-journal\"}",
+              "refId": "unit"
+            },
+            "refresh": 2,
+            "sort": 1,
+            "multi": true,
+            "includeAll": true,
+            "allValue": ".*",
+            "current": {
+              "text": "All",
+              "value": "$__all"
+            }
+          },
+          {
+            "name": "level",
+            "label": "심각도",
+            "type": "custom",
+            "query": "전체 : .*, 오류 이상 : emerg|alert|crit|error, 경고 이상 : emerg|alert|crit|error|warning",
+            "options": [
+              {
+                "text": "전체",
+                "value": ".*",
+                "selected": true
+              },
+              {
+                "text": "오류 이상",
+                "value": "emerg|alert|crit|error",
+                "selected": false
+              },
+              {
+                "text": "경고 이상",
+                "value": "emerg|alert|crit|error|warning",
+                "selected": false
+              }
+            ],
+            "current": {
+              "text": "전체",
+              "value": ".*"
+            },
+            "multi": false,
+            "includeAll": false
+          }
+        ]
       },
       "annotations": {
         "list": []
@@ -1064,6 +1166,212 @@ data:
               }
             }
           ]
+        },
+        {
+          "id": 9,
+          "type": "row",
+          "title": "VM 노드 시스템 로그",
+          "collapsed": false,
+          "gridPos": {
+            "x": 0,
+            "y": 28,
+            "w": 24,
+            "h": 1
+          },
+          "panels": []
+        },
+        {
+          "id": 10,
+          "type": "timeseries",
+          "title": "VM 노드 경고 이상 로그 수",
+          "description": "cp-01, wk-01~wk-04의 systemd journal이다. 위쪽 메뉴의 VM 노드·서비스·심각도로 거른다. 로그 수 패널은 심각도 메뉴와 관계없이 경고 이상만 센다.",
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          },
+          "gridPos": {
+            "x": 0,
+            "y": 29,
+            "w": 24,
+            "h": 7
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "loki",
+                "uid": "loki"
+              },
+              "expr": "sum by (node) (count_over_time({job=\"system-journal\", host_type=\"vm\", node=~\"$vm_node\", unit=~\"$unit\", level=~\"emerg|alert|crit|error|warning\"} [$__auto]))",
+              "refId": "A",
+              "legendFormat": "{{node}}",
+              "queryType": "range"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "decimals": 0,
+              "min": 0,
+              "custom": {
+                "drawStyle": "bars",
+                "lineWidth": 1,
+                "fillOpacity": 60,
+                "stacking": {
+                  "mode": "normal",
+                  "group": "A"
+                }
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "list",
+              "placement": "bottom",
+              "showLegend": true
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          }
+        },
+        {
+          "id": 11,
+          "type": "logs",
+          "title": "VM 노드 시스템 로그",
+          "description": "cp-01, wk-01~wk-04의 systemd journal이다. 위쪽 메뉴의 VM 노드·서비스·심각도로 거른다. 로그 수 패널은 심각도 메뉴와 관계없이 경고 이상만 센다.",
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          },
+          "gridPos": {
+            "x": 0,
+            "y": 36,
+            "w": 24,
+            "h": 12
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "loki",
+                "uid": "loki"
+              },
+              "expr": "{job=\"system-journal\", host_type=\"vm\", node=~\"$vm_node\", unit=~\"$unit\", level=~\"$level\"} | line_format \"{{.node}} | {{.unit}} | {{__line__}}\"",
+              "refId": "A",
+              "legendFormat": "",
+              "queryType": "range"
+            }
+          ],
+          "options": {
+            "showTime": true,
+            "wrapLogMessage": true,
+            "sortOrder": "Descending",
+            "enableLogDetails": true
+          }
+        },
+        {
+          "id": 12,
+          "type": "row",
+          "title": "물리 호스트 시스템 로그",
+          "collapsed": false,
+          "gridPos": {
+            "x": 0,
+            "y": 48,
+            "w": 24,
+            "h": 1
+          },
+          "panels": []
+        },
+        {
+          "id": 13,
+          "type": "timeseries",
+          "title": "물리 호스트 경고 이상 로그 수",
+          "description": "home-server, home-server2의 systemd journal이다. 호스트에 Alloy를 설치하기 전에는 비어 있다. 위쪽 메뉴의 물리 호스트·서비스·심각도로 거른다. 로그 수 패널은 심각도 메뉴와 관계없이 경고 이상만 센다.",
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          },
+          "gridPos": {
+            "x": 0,
+            "y": 49,
+            "w": 24,
+            "h": 7
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "loki",
+                "uid": "loki"
+              },
+              "expr": "sum by (node) (count_over_time({job=\"system-journal\", host_type=\"physical\", node=~\"$physical_host\", unit=~\"$unit\", level=~\"emerg|alert|crit|error|warning\"} [$__auto]))",
+              "refId": "A",
+              "legendFormat": "{{node}}",
+              "queryType": "range"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "decimals": 0,
+              "min": 0,
+              "custom": {
+                "drawStyle": "bars",
+                "lineWidth": 1,
+                "fillOpacity": 60,
+                "stacking": {
+                  "mode": "normal",
+                  "group": "A"
+                }
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "list",
+              "placement": "bottom",
+              "showLegend": true
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          }
+        },
+        {
+          "id": 14,
+          "type": "logs",
+          "title": "물리 호스트 시스템 로그",
+          "description": "home-server, home-server2의 systemd journal이다. 호스트에 Alloy를 설치하기 전에는 비어 있다. 위쪽 메뉴의 물리 호스트·서비스·심각도로 거른다. 로그 수 패널은 심각도 메뉴와 관계없이 경고 이상만 센다.",
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          },
+          "gridPos": {
+            "x": 0,
+            "y": 56,
+            "w": 24,
+            "h": 12
+          },
+          "targets": [
+            {
+              "datasource": {
+                "type": "loki",
+                "uid": "loki"
+              },
+              "expr": "{job=\"system-journal\", host_type=\"physical\", node=~\"$physical_host\", unit=~\"$unit\", level=~\"$level\"} | line_format \"{{.node}} | {{.unit}} | {{__line__}}\"",
+              "refId": "A",
+              "legendFormat": "",
+              "queryType": "range"
+            }
+          ],
+          "options": {
+            "showTime": true,
+            "wrapLogMessage": true,
+            "sortOrder": "Descending",
+            "enableLogDetails": true
+          }
         }
       ]
     }

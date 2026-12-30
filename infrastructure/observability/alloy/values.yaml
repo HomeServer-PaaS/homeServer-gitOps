@@ -1,5 +1,6 @@
 # Alloy 1.17.0 (Alloy v1.23.0) values.
-# 노드마다 하나씩(DaemonSet) 떠서 그 노드의 Pod 로그 파일(/var/log/pods)을 읽고 Loki로 보낸다.
+# 노드마다 하나씩(DaemonSet) 떠서 그 노드의 Pod 로그 파일(/var/log/pods)과
+# 시스템 로그(/var/log/journal)를 읽고 Loki로 보낸다.
 alloy:
   # 사용 통계를 Grafana Labs로 보내지 않는다.
   enableReporting: false
@@ -28,7 +29,7 @@ alloy:
         }
       }
 
-      // Loki 라벨은 cluster(아래 loki.write), namespace, app, pod, container, node만 쓴다.
+      // Pod 로그의 Loki 라벨은 cluster(아래 loki.write), namespace, app, pod, container, node만 쓴다.
       discovery.relabel "pod_logs" {
         targets = discovery.kubernetes.pods.targets
 
@@ -83,6 +84,87 @@ alloy:
         stage.cri {}
         stage.label_drop {
           values = ["filename"]
+        }
+        forward_to = [loki.write.loki.receiver]
+      }
+
+      // 노드(VM)의 시스템 로그(systemd journal)를 읽는다.
+      // Loki 라벨은 cluster, job, host_type, node, unit, level만 쓴다.
+      loki.relabel "journal" {
+        forward_to = []
+
+        // unit: systemd 서비스 이름. 서비스에 속하지 않은 로그는 프로그램 이름을 쓴다.
+        rule {
+          source_labels = ["__journal__systemd_unit", "__journal_syslog_identifier"]
+          separator     = ";"
+          regex         = "^;*([^;]+).*$"
+          target_label  = "unit"
+        }
+        rule {
+          source_labels = ["__journal__transport"]
+          regex         = "kernel"
+          target_label  = "unit"
+          replacement   = "kernel"
+        }
+        // 접속·실행마다 번호가 바뀌는 이름을 하나로 묶는다. 라벨 값이 계속 늘지 않게 한다.
+        // 예: session-14.scope → session.scope, user@1000.service → user@.service
+        rule {
+          source_labels = ["unit"]
+          regex         = "(session|run|cri-containerd)-.+\\.(scope|service)"
+          target_label  = "unit"
+          replacement   = "$1.$2"
+        }
+        rule {
+          source_labels = ["unit"]
+          regex         = "([^@]+)@.+\\.service"
+          target_label  = "unit"
+          replacement   = "$1@.service"
+        }
+        // level: emerg, alert, crit, error, warning, notice, info, debug
+        rule {
+          source_labels = ["__journal_priority_keyword"]
+          target_label  = "level"
+        }
+      }
+
+      loki.source.journal "system" {
+        path          = "/var/log/journal"
+        // 처음 시작하거나 오래 멈췄을 때 최근 24시간까지만 거슬러 읽는다.
+        max_age       = "24h"
+        relabel_rules = loki.relabel.journal.rules
+        labels        = {
+          job       = "system-journal",
+          host_type = "vm",
+          node      = sys.env("K8S_NODE_NAME"),
+        }
+        forward_to = [loki.process.journal.receiver]
+      }
+
+      // kubelet·containerd는 오류도 journal에 info로 남긴다. 본문에 적힌 심각도로 바꾼다.
+      loki.process "journal" {
+        stage.match {
+          selector = "{unit=\"kubelet.service\"} |~ \"^[EF][0-9]{4} \""
+          stage.static_labels {
+            values = { level = "error" }
+          }
+        }
+        stage.match {
+          selector = "{unit=\"kubelet.service\"} |~ \"^W[0-9]{4} \""
+          stage.static_labels {
+            values = { level = "warning" }
+          }
+        }
+        stage.match {
+          selector = "{unit=\"containerd.service\"} |~ \"level=(error|fatal|panic)\""
+          stage.static_labels {
+            values = { level = "error" }
+          }
+        }
+        stage.match {
+          selector = "{unit=\"containerd.service\"} |~ \"level=warning\""
+          stage.static_labels {
+            values = { level = "warning" }
+          }
         }
         forward_to = [loki.write.loki.receiver]
       }
