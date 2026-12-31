@@ -1,0 +1,12 @@
+# Argo CD 설치 매니페스트. Argo CD 자신은 Application으로 관리하지 않으므로
+# 변경하면 kubectl apply --server-side --force-conflicts -k argocd/install 로 직접 적용한다.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: argocd
+resources:
+  - https://raw.githubusercontent.com/argoproj/argo-cd/v3.6.1/manifests/install.yaml
+patches:
+  # repo-server에 KSOPS를 넣고 SOPS age 개인 키(sops-age Secret)를 붙인다.
+  - path: repo-server-ksops-patch.yaml
+  # Kustomize exec 플러그인(KSOPS) 실행을 허용한다.
+  - path: argocd-cm-kustomize-patch.yaml
