@@ -14,3 +14,7 @@ terraform/**/*.tfvars.json
 
 # Local tool state
 .playwright-mcp/
+
+# SOPS age 개인 키와 복호화한 평문 (never commit)
+*.agekey
+*.dec.yaml
