@@ -1,0 +1,6 @@
+# SOPS 암호화 규칙. secrets/ 아래 *.sops.yaml의 data만 age 공개키로 암호화한다.
+# 개인 키는 Git 밖에 둔다 (README 「Secret 관리 (SOPS)」).
+creation_rules:
+  - path_regex: (^|/)secrets/.*\.sops\.yaml$
+    unencrypted_regex: ^(apiVersion|metadata|kind|type)$
+    age: age154nmmpqddw0xefkuk437r0vlchxuklchxfgllrmgwgzpuu3f6upqavmxw9

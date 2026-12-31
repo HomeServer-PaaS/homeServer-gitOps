@@ -6,7 +6,7 @@ Argo CD로 자기소개 웹 앱, Traefik Ingress Controller, Cloudflare Tunnel C
 
 > ⚠️ **운영 전에 확인하세요**
 >
-> Tunnel Connector 토큰은 Git에 저장하지 않고 `cloudflare` 네임스페이스의 `cloudflared-token` Secret으로 별도 생성합니다. Calico 주소 탐지 설정은 적용하는 순간 노드 간 통신 경로가 바뀔 수 있으므로, 새 클러스터에서는 Worker를 합류시키기 전에 먼저 선언하고 노드 주소를 확인합니다.
+> Secret은 SOPS로 암호화한 파일만 Git에 둡니다(「🔐 Secret 관리 (SOPS)」). 복호화에 쓰는 age 개인 키(`argocd/sops-age`)는 Git에 없으므로 새 클러스터에서는 Argo CD 설치 전에 직접 만듭니다. Calico 주소 탐지 설정은 적용하는 순간 노드 간 통신 경로가 바뀔 수 있으므로, 새 클러스터에서는 Worker를 합류시키기 전에 먼저 선언하고 노드 주소를 확인합니다.
 
 ## 🧭 한눈에 보기
 
@@ -17,7 +17,7 @@ Argo CD로 자기소개 웹 앱, Traefik Ingress Controller, Cloudflare Tunnel C
 | 노드 | Control Plane VM 1대 + Worker VM 3대 (Terraform으로 생성, Ansible로 구성) |
 | 관리 대상 | 핵심 Argo CD Applications(Longhorn 저장소 포함)와 앱별 GitOps PR로 추가되는 workload |
 | 고정 버전 | Argo CD `v3.6.1` · Traefik Helm chart `42.3.1` · cloudflared `2026.10.7` (2 replica) |
-| 관리하지 않는 것 | Cloudflare Dashboard의 Tunnel·Published Application 설정, Tunnel 토큰 Secret |
+| 관리하지 않는 것 | Cloudflare Dashboard의 Tunnel·Published Application 설정, SOPS age 개인 키(`argocd/sops-age`) |
 
 ## 🧱 클러스터 구성
 
@@ -43,7 +43,7 @@ VM 노드는 Terraform(HCL), Ansible Playbook, YAML 선언을 조합해 만듭�
 | ① VM 생성 | Terraform (`terraform/`) | `vms` 맵을 읽어 libvirt 풀·디스크·VM을 만들고, cloud-init(YAML)로 hostname·SSH 공개키·고정 주소를 넣음 | `terraform plan`을 읽고 `apply` 승인 |
 | ② 인벤토리 출력 | Terraform → Ansible | `terraform output -raw ansible_inventory`가 비밀 없는 `vms.yml`을 만듦 | 결과를 `inventory/production/`(Git 제외)에 저장 |
 | ③ 노드 구성 | Ansible (`ansible/`) | `preflight` → `prepare-node` → `init-control-plane`/`join-worker` → `verify-node` | `--limit`으로 VM 한 대씩 지정하고 결과 확인 |
-| ④ 클러스터 내용 | Argo CD (`argocd/`, `apps/`, `infrastructure/`) | `root` Application을 등록하면 `argocd/apps/`의 Application과 `main`의 YAML을 자동 동기화 | Calico 수동 설치(init 후, Worker 가입 전), `root` 등록, Tunnel 토큰 Secret |
+| ④ 클러스터 내용 | Argo CD (`argocd/`, `apps/`, `infrastructure/`) | `root` Application을 등록하면 `argocd/apps/`의 Application과 `main`의 YAML을 자동 동기화 | Calico 수동 설치(init 후, Worker 가입 전), `sops-age` 키 Secret 생성, `root` 등록 |
 
 자동화는 단계 안에서만 돕니다. 물리 호스트 브리지, plan 검토, CNI 설치, 백업, VM·Node 제거는 자동화하지 않았고, 실패한 VM을 자동으로 reset하거나 다시 가입시키지도 않습니다. Terraform과 Ansible은 Argo CD 추적 밖이며, 실행 방법과 안전장치는 [terraform/README.md](terraform/README.md)와 [ansible/README.md](ansible/README.md)에 있습니다.
 
@@ -148,25 +148,13 @@ Slack에는 `severity="critical"`이고 `notify="slack"` 라벨이 붙은 알림
 
 Pod 알림 대상 네임스페이스는 `dont-starve-mz`, `self-introduction`, `argocd`, `traefik`, `cloudflare`, `monitoring`입니다.
 
-Slack webhook URL과 Grafana 관리자 계정은 Git에 넣지 않고 Secret으로 직접 만듭니다. Alertmanager Pod는 `alertmanager-slack` Secret을 마운트하므로, Application을 처음 동기화하기 전에 두 Secret을 먼저 만듭니다.
+Slack webhook URL(`alertmanager-slack`), Grafana 관리자 계정(`grafana-admin`), 물리 호스트 수집 대상(`prometheus-host-targets`)은 SOPS로 암호화해 `secrets/monitoring/`에 둡니다. 값을 바꾸는 방법은 「🔐 Secret 관리 (SOPS)」를 따릅니다.
 
-```bash
-kubectl create namespace monitoring --dry-run=client -o yaml | kubectl apply -f -
-# Slack Incoming webhook URL만 들어 있는 파일 (권한 600)
-kubectl create secret generic alertmanager-slack -n monitoring \
-  --from-file=url=<webhook URL 파일>
-read -rsp "Grafana admin password: " GRAFANA_PASSWORD
-echo
-printf '%s' "$GRAFANA_PASSWORD" | kubectl create secret generic grafana-admin -n monitoring \
-  --from-literal=admin-user=admin \
-  --from-file=admin-password=/dev/stdin
-unset GRAFANA_PASSWORD
-```
+Alertmanager Pod는 `alertmanager-slack` Secret을 마운트하므로, 새 클러스터에서는 `sops-secrets` Application이 Secret을 만든 뒤에 Pod가 시작됩니다.
 
-물리 호스트 수집 대상도 주소가 들어 있어 Git에 넣지 않습니다. `values.yaml`의 `additionalScrapeConfigsSecret`을 `main`에 반영하기 전에 Secret을 만듭니다.
+`prometheus-host-targets`의 `host-targets.yaml`은 아래 형식의 수집 설정입니다.
 
-```bash
-cat > host-targets.yaml <<'EOF'
+```yaml
 - job_name: node-exporter
   static_configs:
     - targets: ["<home-server br-wired 주소>:9100"]
@@ -175,9 +163,6 @@ cat > host-targets.yaml <<'EOF'
     - targets: ["<home-server2 br-wired 주소>:9100"]
       labels:
         host_type: physical
-EOF
-kubectl create secret generic prometheus-host-targets -n monitoring \
-  --from-file=host-targets.yaml
 ```
 
 관리 화면은 Ingress로 공개하지 않습니다. 클러스터에 접근할 수 있는 곳에서 `port-forward`로 엽니다.
@@ -209,6 +194,71 @@ kubectl -n monitoring port-forward svc/kube-prometheus-stack-alertmanager 9093:9
 
 Git 소스의 `targetRevision`은 모두 `main`이고, Traefik의 Helm chart 소스는 `42.3.1`로 고정되어 있습니다. Application 정의(`argocd/apps/`)는 App of Apps 방식의 `root` Application이 `main`에서 동기화하므로, 정의를 추가·수정·삭제할 때는 PR을 `main`에 병합합니다. `root` 자신의 정의(`argocd/bootstrap/root.yaml`)는 동기화 대상이 아니라서 바꾸면 `kubectl apply`로 직접 적용합니다. 설치와 도입 절차는 「최초 연결 순서」의 `root` Application 등록을 따릅니다.
 
+## 🔐 Secret 관리 (SOPS)
+
+Secret은 운영자 PC에서 [SOPS](https://github.com/getsops/sops)와 age 공개키로 암호화해 `secrets/`에 둡니다. Argo CD repo-server의 [KSOPS](https://github.com/viaduct-ai/kustomize-sops)가 동기화할 때 age 개인 키로 복호화해 Secret을 만듭니다.
+
+```text
+운영자 PC: sops edit / sops encrypt (age 공개키, .sops.yaml)
+   ▼ PR 병합 (main)
+secrets/<namespace>/<이름>.sops.yaml
+   ▼ sops-secrets Application
+repo-server: kustomize build secrets/ → generator → ksops (age 개인 키로 복호화)
+   ▼
+각 namespace의 Secret
+```
+
+- `.sops.yaml`은 `secrets/` 아래 `*.sops.yaml`의 `data`만 암호화합니다. `apiVersion`·`metadata`·`kind`·`type`은 평문이라 PR에서 어떤 Secret이 바뀌었는지 보입니다.
+- `sops-secrets` Application은 각 Secret의 `metadata.namespace`로 여러 namespace에 Secret을 만듭니다. 전환 기간이라 prune은 끄고 self-heal만 켰습니다.
+- 클러스터 안의 Secret은 이전과 같이 Base64로만 저장됩니다. 암호화로 보호되는 곳은 Git입니다.
+
+| Secret | 파일 |
+|---|---|
+| `monitoring/alertmanager-slack` | `secrets/monitoring/alertmanager-slack.sops.yaml` |
+| `monitoring/grafana-admin` | `secrets/monitoring/grafana-admin.sops.yaml` |
+| `monitoring/prometheus-host-targets` | `secrets/monitoring/prometheus-host-targets.sops.yaml` |
+| `cloudflare/cloudflared-token` | `secrets/cloudflare/cloudflared-token.sops.yaml` |
+| `dont-starve-mz/dont-starve-mz-app-secrets` | `secrets/dont-starve-mz/dont-starve-mz-app-secrets.sops.yaml` |
+| `dont-starve-mz/dont-starve-mz-crawler-db` | `secrets/dont-starve-mz/dont-starve-mz-crawler-db.sops.yaml` |
+
+### age 키
+
+| 키 | 위치 |
+|---|---|
+| 공개키 (암호화) | `.sops.yaml` |
+| 개인 키 (복호화) | 운영자 PC의 키 파일, `argocd` 네임스페이스의 `sops-age` Secret (`keys.txt`) |
+
+개인 키는 Git에 올리지 않습니다(`.gitignore`의 `*.agekey`). 개인 키를 잃으면 `secrets/`의 암호문을 복구할 수 없으므로 Git 밖에 따로 백업합니다.
+
+### 값 변경
+
+```bash
+export SOPS_AGE_KEY_FILE=<age 개인 키 파일>
+sops edit secrets/<namespace>/<이름>.sops.yaml
+```
+
+저장하면 다시 암호화됩니다. PR을 `main`에 병합하면 `sops-secrets`가 Secret을 갱신합니다. 환경 변수로 Secret을 읽는 Pod는 시작할 때만 값을 읽으므로 재시작합니다(예: `kubectl rollout restart deployment/cloudflared -n cloudflare`).
+
+### 새 Secret 추가
+
+평문은 화면에 출력하거나 파일로 남기지 않고 표준 입력으로 넘겨 암호화합니다.
+
+```bash
+kubectl create secret generic <이름> -n <namespace> --from-file=<key>=/dev/stdin \
+  --dry-run=client -o yaml \
+  | sops encrypt --input-type yaml --output-type yaml \
+      --filename-override secrets/<namespace>/<이름>.sops.yaml /dev/stdin \
+  > secrets/<namespace>/<이름>.sops.yaml
+```
+
+만든 파일의 경로를 `secrets/secret-generator.yaml`의 `files`에 추가해야 KSOPS가 복호화합니다. `secrets/kustomization.yaml`의 `resources`에 넣으면 복호화되지 않은 `ENC[...]` 값이 그대로 적용됩니다.
+
+로컬에서 확인할 때는 Secret 이름만 봅니다.
+
+```bash
+kustomize build --enable-alpha-plugins --enable-exec secrets/ | grep -E '^  name:'
+```
+
 ## 🌐 트래픽 흐름
 
 ![브라우저에서 Cloudflare Tunnel, Traefik, 앱 Pod로 이어지는 HTTPS 요청 흐름](docs/images/01-traffic-flow.png)
@@ -221,7 +271,7 @@ Git 소스의 `targetRevision`은 모두 `main`이고, Traefik의 Helm chart 소
 | 4 | Traefik Ingress `intro.woonapp.com` → `self-introduction` Service | `:8080` |
 | 5 | Service → Spring Boot Pod | 클러스터 내부 |
 
-앱 Service는 `ClusterIP`로만 노출됩니다. Tunnel Connector 토큰은 Git에 저장하지 않고, `cloudflare` 네임스페이스의 `cloudflared-token` Secret으로 별도 생성합니다. Cloudflare Dashboard의 Tunnel 및 Published Application 설정도 이 저장소에서 관리하지 않습니다.
+앱 Service는 `ClusterIP`로만 노출됩니다. Tunnel Connector 토큰은 SOPS로 암호화한 `secrets/cloudflare/cloudflared-token.sops.yaml`에 있습니다. Cloudflare Dashboard의 Tunnel 및 Published Application 설정도 이 저장소에서 관리하지 않습니다.
 
 ## 🚀 최초 연결 순서
 
@@ -229,11 +279,22 @@ Git 소스의 `targetRevision`은 모두 `main`이고, Traefik의 Helm chart 소
 
 Argo CD는 홈서버 VM 클러스터에 설치되어 있습니다. 아래는 새 클러스터를 구성할 때 최초 1회 실행하는 설치 절차이며, 비고가용성(single replica) 공식 매니페스트를 버전 `v3.6.1`로 고정합니다.
 
+`argocd/install/`은 공식 `install.yaml`에 두 패치를 겁니다. Argo CD 자신은 Application으로 관리하지 않으므로, 이 폴더를 바꾸면 같은 `kubectl apply`로 직접 적용합니다.
+
+| 패치 | 내용 |
+|---|---|
+| `repo-server-ksops-patch.yaml` | init container가 `ksops`를 복사하고, `sops-age` Secret을 `/.config/sops/age`에 붙임. kustomize는 Argo CD 내장 버전을 그대로 씀 |
+| `argocd-cm-kustomize-patch.yaml` | `kustomize.buildOptions: --enable-alpha-plugins --enable-exec` |
+
+repo-server가 `sops-age` Secret을 마운트하므로 Secret을 먼저 만듭니다. 키 파일은 표준 입력으로 넘깁니다.
+
 ```bash
 kubectl create namespace argocd --dry-run=client -o yaml | kubectl apply -f -
-kubectl apply --server-side --force-conflicts -n argocd \
-  -f https://raw.githubusercontent.com/argoproj/argo-cd/v3.6.1/manifests/install.yaml
+kubectl create secret generic sops-age -n argocd \
+  --from-file=keys.txt=/dev/stdin < <age 개인 키 파일>
+kubectl apply --server-side --force-conflicts -k argocd/install
 kubectl rollout status deployment/argocd-server -n argocd --timeout=5m
+kubectl rollout status deployment/argocd-repo-server -n argocd --timeout=5m
 ```
 
 Argo CD 서비스는 기본 ClusterIP로 유지합니다. 저장소가 비공개라면 Argo CD에 GitHub read-only 저장소 인증을 별도로 등록해야 합니다.
@@ -298,17 +359,9 @@ http://<service-name>.<namespace>.svc.cluster.local:<service-port>
 
 ### 5. 토큰을 Kubernetes Secret으로 저장
 
-토큰을 교체해야 하면 `kubectl`이 설정된 터미널에서 아래 명령을 실행하고, 프롬프트에 Tunnel 토큰을 붙여 넣습니다. 입력값은 화면에 표시되지 않고 Git에도 기록되지 않습니다. Secret을 갱신한 뒤 Connector Pod를 재시작합니다.
+토큰은 `secrets/cloudflare/cloudflared-token.sops.yaml`에 암호화되어 있고 `sops-secrets` Application이 Secret으로 만듭니다. 토큰을 교체할 때는 `sops edit`로 `token` 값을 바꾸고 PR을 병합한 뒤 Connector Pod를 재시작합니다(「🔐 Secret 관리 (SOPS)」).
 
 ```bash
-kubectl create namespace cloudflare --dry-run=client -o yaml | kubectl apply -f -
-read -rsp "Cloudflare Tunnel token: " TUNNEL_TOKEN
-echo
-printf '%s' "$TUNNEL_TOKEN" | kubectl create secret generic cloudflared-token \
-  --namespace cloudflare \
-  --from-file=token=/dev/stdin \
-  --dry-run=client -o yaml | kubectl apply -f -
-unset TUNNEL_TOKEN
 kubectl rollout restart deployment/cloudflared -n cloudflare
 ```
 
@@ -382,13 +435,16 @@ argocd/
 ├── bootstrap/                    # root 정의. root가 동기화하지 않고 kubectl apply로 직접 적용
 │   ├── root.yaml                 # App of Apps root Application (argocd/apps/ 동기화)
 │   └── root-staged.yaml          # 재구축용 root (calico·cloudflared 제외)
+├── install/                      # Argo CD 설치 (공식 install.yaml + KSOPS 패치). kubectl apply -k로 직접 적용
 └── apps/                         # root가 동기화하는 Application 정의
     ├── self-Intruduction.yaml    # 웹 앱 Argo CD Application
     ├── traefik.yaml              # Traefik Helm chart Argo CD Application
     ├── cloudflared.yaml          # Tunnel Connector Argo CD Application
     ├── calico.yaml               # Calico 주소 탐지 Argo CD Application (자동 동기화)
     ├── longhorn.yaml             # Longhorn Helm chart Argo CD Application
-    └── longhorn-storageclass.yaml # DB용 StorageClass Application
+    ├── longhorn-storageclass.yaml # DB용 StorageClass Application
+    └── sops-secrets.yaml         # secrets/ 의 암호화 Secret Application
+secrets/                          # SOPS로 암호화한 Secret (namespace별 폴더) + KSOPS generator
 apps/self-Intruduction/
 ├── deployment.yaml               # 웹 앱 Deployment
 ├── service.yaml                  # 내부 ClusterIP Service
@@ -421,7 +477,7 @@ VM 노드 이전(기록은 이슈 #23)은 완료되어 이전 물리 클러스�
 | VM 생성 | `terraform/` | libvirt VM 4대 정의. 사용법은 [terraform/README.md](terraform/README.md) |
 | Calico | Control Plane VM | 자동화 밖의 수동 설치(Tigera Operator). 이후 `calico-network` Application이 주소 탐지 설정을 관리 |
 | 앱·Ingress | 이 저장소의 `argocd/`, `apps/`, `infrastructure/` | `root` Application이 `argocd/apps/`의 Application을 등록 |
-| Tunnel Connector | `infrastructure/cloudflared` | 토큰 Secret은 수동 생성 후 `root`의 `cloudflared.yaml` 제외 해제 |
+| Tunnel Connector | `infrastructure/cloudflared` | 토큰 Secret은 `sops-secrets`가 만든 뒤 `root`의 `cloudflared.yaml` 제외 해제 |
 
 위의 Calico 유선 주소 탐지 설정(`infrastructure/calico/`)은 VM 클러스터에 적용되어 있습니다. 이 클러스터에는 Control Plane이 1대뿐이고 etcd 스냅샷 자동화가 없으므로, Control Plane 장애에 대비한 백업은 아직 수동입니다.
 
