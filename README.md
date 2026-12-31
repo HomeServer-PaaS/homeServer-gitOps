@@ -220,7 +220,7 @@ repo-server: kustomize build secrets/ → generator → ksops (age 개인 키로
 | `cloudflare/cloudflared-token` | `secrets/cloudflare/cloudflared-token.sops.yaml` |
 | `dont-starve-mz/dont-starve-mz-app-secrets` | `secrets/dont-starve-mz/dont-starve-mz-app-secrets.sops.yaml` |
 | `dont-starve-mz/dont-starve-mz-crawler-db` | `secrets/dont-starve-mz/dont-starve-mz-crawler-db.sops.yaml` |
-| `dont-starve-mz/dont-starve-mz-secrets` | `secrets/dont-starve-mz/dont-starve-mz-secrets.sops.yaml` (Git 밖에서 만든 `postgres` StatefulSet이 사용) |
+| `dont-starve-mz/dont-starve-mz-secrets` | `secrets/dont-starve-mz/dont-starve-mz-secrets.sops.yaml` (`postgres` StatefulSet이 사용) |
 
 ### age 키
 
@@ -259,6 +259,15 @@ kubectl create secret generic <이름> -n <namespace> --from-file=<key>=/dev/std
 ```bash
 kustomize build --enable-alpha-plugins --enable-exec secrets/ | grep -E '^  name:'
 ```
+
+## 🗄️ 굶지마MZ DB (`postgres`)
+
+`apps/dont-starve-mz/postgres.yaml`이 DB의 StatefulSet, Service, PVC, 초기 스키마 ConfigMap을 선언하고 `dont-starve-mz` Application이 동기화합니다. DB 데이터는 Git에 없으므로 별도로 백업합니다.
+
+- 네 리소스에는 `Prune=false,Delete=false`를 붙였습니다. Git에서 파일이 빠지거나 Application이 삭제되어도 DB와 데이터는 남습니다. 이 설정은 지우지 않습니다.
+- StatefulSet의 `spec.template`을 바꾸면 `postgres-0`이 재시작되어 DB가 잠시 끊깁니다.
+- self-heal이 켜져 있어 `kubectl`로 직접 바꾼 값은 Git 내용으로 되돌아갑니다.
+- `postgres-init`의 SQL은 빈 데이터 디렉터리로 처음 시작할 때만 실행됩니다. 운영 중인 DB의 스키마는 이 파일을 고쳐도 바뀌지 않습니다.
 
 ## 🌐 트래픽 흐름
 
@@ -446,6 +455,10 @@ argocd/
     ├── longhorn-storageclass.yaml # DB용 StorageClass Application
     └── sops-secrets.yaml         # secrets/ 의 암호화 Secret Application
 secrets/                          # SOPS로 암호화한 Secret (namespace별 폴더) + KSOPS generator
+apps/dont-starve-mz/
+├── api.yaml, web.yaml             # API·Web
+├── cronjob.yaml                  # 크롤러 CronJob
+└── postgres.yaml                 # DB (StatefulSet, Service, PVC, 초기 스키마)
 apps/self-Intruduction/
 ├── deployment.yaml               # 웹 앱 Deployment
 ├── service.yaml                  # 내부 ClusterIP Service
