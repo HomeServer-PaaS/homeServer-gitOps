@@ -45,7 +45,7 @@ data:
           "gridPos": {
             "x": 0,
             "y": 0,
-            "w": 6,
+            "w": 8,
             "h": 4
           },
           "targets": [
@@ -98,9 +98,9 @@ data:
             "uid": "prometheus"
           },
           "gridPos": {
-            "x": 6,
+            "x": 8,
             "y": 0,
-            "w": 6,
+            "w": 8,
             "h": 4
           },
           "targets": [
@@ -157,9 +157,9 @@ data:
             "uid": "prometheus"
           },
           "gridPos": {
-            "x": 12,
+            "x": 16,
             "y": 0,
-            "w": 6,
+            "w": 8,
             "h": 4
           },
           "targets": [
@@ -208,64 +208,6 @@ data:
           }
         },
         {
-          "id": 4,
-          "type": "stat",
-          "title": "최근 1시간 ERROR 로그 수",
-          "datasource": {
-            "type": "loki",
-            "uid": "loki"
-          },
-          "gridPos": {
-            "x": 18,
-            "y": 0,
-            "w": 6,
-            "h": 4
-          },
-          "targets": [
-            {
-              "datasource": {
-                "type": "loki",
-                "uid": "loki"
-              },
-              "expr": "sum(count_over_time({namespace=\"dont-starve-mz\"} |= \"ERROR\" [1h]))",
-              "refId": "A",
-              "legendFormat": "",
-              "queryType": "instant"
-            }
-          ],
-          "fieldConfig": {
-            "defaults": {
-              "unit": "none",
-              "thresholds": {
-                "mode": "absolute",
-                "steps": [
-                  {
-                    "color": "green",
-                    "value": null
-                  },
-                  {
-                    "color": "red",
-                    "value": 1
-                  }
-                ]
-              }
-            },
-            "overrides": []
-          },
-          "options": {
-            "reduceOptions": {
-              "calcs": [
-                "lastNotNull"
-              ],
-              "fields": "",
-              "values": false
-            },
-            "colorMode": "value",
-            "graphMode": "none",
-            "textMode": "auto"
-          }
-        },
-        {
           "id": 5,
           "type": "timeseries",
           "title": "Pod별 CPU 사용량 (밀리코어)",
@@ -275,7 +217,7 @@ data:
           },
           "gridPos": {
             "x": 0,
-            "y": 4,
+            "y": 24,
             "w": 12,
             "h": 8
           },
@@ -324,7 +266,7 @@ data:
           },
           "gridPos": {
             "x": 12,
-            "y": 4,
+            "y": 24,
             "w": 12,
             "h": 8
           },
@@ -373,7 +315,7 @@ data:
           },
           "gridPos": {
             "x": 0,
-            "y": 12,
+            "y": 32,
             "w": 12,
             "h": 8
           },
@@ -422,7 +364,7 @@ data:
           },
           "gridPos": {
             "x": 12,
-            "y": 12,
+            "y": 32,
             "w": 12,
             "h": 8
           },
@@ -464,66 +406,18 @@ data:
           }
         },
         {
-          "id": 9,
-          "type": "timeseries",
-          "title": "Pod별 로그량 (줄 수)",
-          "datasource": {
-            "type": "loki",
-            "uid": "loki"
-          },
-          "gridPos": {
-            "x": 0,
-            "y": 20,
-            "w": 24,
-            "h": 8
-          },
-          "targets": [
-            {
-              "datasource": {
-                "type": "loki",
-                "uid": "loki"
-              },
-              "expr": "sum by (pod) (count_over_time({namespace=\"dont-starve-mz\"}[$__interval]))",
-              "refId": "A",
-              "legendFormat": "{{pod}}",
-              "queryType": "range"
-            }
-          ],
-          "fieldConfig": {
-            "defaults": {
-              "unit": "none",
-              "custom": {
-                "lineWidth": 1,
-                "fillOpacity": 10
-              }
-            },
-            "overrides": []
-          },
-          "options": {
-            "legend": {
-              "displayMode": "list",
-              "placement": "bottom",
-              "showLegend": true
-            },
-            "tooltip": {
-              "mode": "multi",
-              "sort": "desc"
-            }
-          }
-        },
-        {
           "id": 10,
           "type": "logs",
-          "title": "Pod 로그",
+          "title": "전체 Pod 로그",
           "datasource": {
             "type": "loki",
             "uid": "loki"
           },
           "gridPos": {
             "x": 0,
-            "y": 28,
+            "y": 4,
             "w": 24,
-            "h": 10
+            "h": 20
           },
           "targets": [
             {
@@ -531,7 +425,7 @@ data:
                 "type": "loki",
                 "uid": "loki"
               },
-              "expr": "{namespace=\"dont-starve-mz\"}",
+              "expr": "{namespace=\"dont-starve-mz\"} | line_format \"{{.pod}} / {{.container}} | {{__line__}}\"",
               "refId": "A",
               "legendFormat": "",
               "queryType": "range"
@@ -541,40 +435,8 @@ data:
             "showTime": true,
             "wrapLogMessage": true,
             "sortOrder": "Descending",
-            "enableLogDetails": true
-          }
-        },
-        {
-          "id": 11,
-          "type": "logs",
-          "title": "ERROR 로그",
-          "datasource": {
-            "type": "loki",
-            "uid": "loki"
-          },
-          "gridPos": {
-            "x": 0,
-            "y": 38,
-            "w": 24,
-            "h": 8
-          },
-          "targets": [
-            {
-              "datasource": {
-                "type": "loki",
-                "uid": "loki"
-              },
-              "expr": "{namespace=\"dont-starve-mz\"} |= \"ERROR\"",
-              "refId": "A",
-              "legendFormat": "",
-              "queryType": "range"
-            }
-          ],
-          "options": {
-            "showTime": true,
-            "wrapLogMessage": true,
-            "sortOrder": "Descending",
-            "enableLogDetails": true
+            "enableLogDetails": true,
+            "dedupStrategy": "none"
           }
         }
       ]
