@@ -220,6 +220,7 @@ repo-server: kustomize build secrets/ → generator → ksops (age 개인 키로
 | `cloudflare/cloudflared-token` | `secrets/cloudflare/cloudflared-token.sops.yaml` |
 | `dont-starve-mz/dont-starve-mz-app-secrets` | `secrets/dont-starve-mz/dont-starve-mz-app-secrets.sops.yaml` |
 | `dont-starve-mz/dont-starve-mz-crawler-db` | `secrets/dont-starve-mz/dont-starve-mz-crawler-db.sops.yaml` |
+| `dont-starve-mz/dont-starve-mz-secrets` | `secrets/dont-starve-mz/dont-starve-mz-secrets.sops.yaml` (Git 밖에서 만든 `postgres` StatefulSet이 사용) |
 
 ### age 키
 
