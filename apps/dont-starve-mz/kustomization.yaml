@@ -5,6 +5,7 @@ resources:
   - api.yaml
   - web.yaml
   - cronjob.yaml
+  - postgres.yaml
 configMapGenerator:
   - name: dont-starve-mz-config
     literals:
